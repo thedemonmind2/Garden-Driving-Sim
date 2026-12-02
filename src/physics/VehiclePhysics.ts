@@ -91,8 +91,8 @@ export class VehiclePhysics {
     const colDesc = RAPIER.ColliderDesc.cuboid(x * 0.5, y * 0.5, z * 0.5)
       .setTranslation(0, this.spec.chassisOffsetY, 0)
       .setMass(this.spec.mass)
-      .setFriction(0.2)
-      .setRestitution(0.12);
+      .setFriction(0.04)
+      .setRestitution(0.05);
 
     this.collider = this.world.createCollider(colDesc, this.body);
 
@@ -284,23 +284,32 @@ export class VehiclePhysics {
         const compression = THREE.MathUtils.clamp(
           (maxRayLen - hitDist) / this.spec.suspensionRestLength,
           0,
-          1.35
+          1.25
         );
-        const compVel = (compression - wState.prevCompression) / safeDt;
         wState.prevCompression = compression;
         wState.compression = compression;
-
-        // Physically balanced per-wheel spring-damper (at ~50% compression, spring supports 1/N of vehicle weight)
-        const wheelLoad = (this.spec.mass * 9.81) / this.spec.wheels.length;
-        const stiffnessRatio = THREE.MathUtils.clamp(this.spec.suspensionStiffness / 40, 0.75, 1.65);
-        const springForce = compression * 2.0 * wheelLoad * stiffnessRatio;
-        const damperForce = compVel * 0.45 * wheelLoad;
-        const maxSuspForce = wheelLoad * 2.2;
-        const suspForceMag = THREE.MathUtils.clamp(springForce - damperForce, 0, maxSuspForce);
 
         const contactPt = this.tmpWheelWorld.clone().addScaledVector(this.tmpRayDir, hitDist);
         wState.contactPoint.copy(contactPt);
         wState.worldPos.copy(this.tmpWheelWorld).addScaledVector(this.tmpRayDir, hitDist - wSpec.radius);
+
+        // Point velocity at contact point: v_point = v_cm + omega x r
+        const relX = contactPt.x - this.tmpPos.x;
+        const relY = contactPt.y - this.tmpPos.y;
+        const relZ = contactPt.z - this.tmpPos.z;
+        const vx = this.tmpVel.x + (this.tmpAngVel.y * relZ - this.tmpAngVel.z * relY);
+        const vy = this.tmpVel.y + (this.tmpAngVel.z * relX - this.tmpAngVel.x * relZ);
+        const vz = this.tmpVel.z + (this.tmpAngVel.x * relY - this.tmpAngVel.y * relX);
+
+        // Critically damped spring-damper using exact vertical point velocity (eliminates bouncing/dancing)
+        const suspVel = vx * this.tmpUp.x + vy * this.tmpUp.y + vz * this.tmpUp.z;
+        const mWheel = this.spec.mass / this.spec.wheels.length;
+        const wheelLoad = mWheel * 9.81;
+        const kSpring = (2.0 * wheelLoad) / Math.max(0.1, this.spec.suspensionRestLength);
+        const cCrit = 2.0 * Math.sqrt(kSpring * mWheel);
+        const springForce = compression * 2.0 * wheelLoad;
+        const damperForce = suspVel * cCrit * 0.92;
+        const suspForceMag = THREE.MathUtils.clamp(springForce - damperForce, 0, wheelLoad * 2.5);
 
         // Apply upward suspension force at wheel contact point
         this.tmpForce.copy(this.tmpUp).multiplyScalar(suspForceMag);
@@ -315,14 +324,6 @@ export class VehiclePhysics {
         wState.steerAngle = steerAngle;
         this.tmpWheelForward.copy(this.tmpForward).applyAxisAngle(this.tmpUp, steerAngle).normalize();
         this.tmpWheelRight.copy(this.tmpRight).applyAxisAngle(this.tmpUp, steerAngle).normalize();
-
-        // Point velocity at contact point: v_point = v_cm + omega x r
-        const relX = contactPt.x - this.tmpPos.x;
-        const relY = contactPt.y - this.tmpPos.y;
-        const relZ = contactPt.z - this.tmpPos.z;
-        const vx = this.tmpVel.x + (this.tmpAngVel.y * relZ - this.tmpAngVel.z * relY);
-        const vy = this.tmpVel.y + (this.tmpAngVel.z * relX - this.tmpAngVel.x * relZ);
-        const vz = this.tmpVel.z + (this.tmpAngVel.x * relY - this.tmpAngVel.y * relX);
 
         const latSpeed = vx * this.tmpWheelRight.x + vy * this.tmpWheelRight.y + vz * this.tmpWheelRight.z;
         const longSpeed = vx * this.tmpWheelForward.x + vy * this.tmpWheelForward.y + vz * this.tmpWheelForward.z;
