@@ -109,9 +109,8 @@ export class VehiclePhysics {
   }
 
   private getSafeSpawnClearance(): number {
-    // Place vehicle just above track surface with suspension slightly unloaded
-    const maxWheelR = Math.max(...this.spec.wheels.map((w) => w.radius));
-    return Math.max(0.18, maxWheelR * 0.35 + 0.12);
+    // Spawn right at suspension rest height so wheels touch gently with zero drop bounce
+    return 0.08;
   }
 
   public reset(pos: THREE.Vector3, quat: THREE.Quaternion): void {
@@ -285,13 +284,13 @@ export class VehiclePhysics {
         wState.prevCompression = compression;
         wState.compression = compression;
 
-        const maxSuspForce = this.spec.mass * 9.81 * 3.5;
-        const suspForceMag = THREE.MathUtils.clamp(
-          compression * this.spec.suspensionStiffness * this.spec.mass * 0.12 -
-            compVel * this.spec.suspensionDamping * this.spec.mass * 0.08,
-          0,
-          maxSuspForce
-        );
+        // Physically balanced per-wheel spring-damper (at ~50% compression, spring supports 1/N of vehicle weight)
+        const wheelLoad = (this.spec.mass * 9.81) / this.spec.wheels.length;
+        const stiffnessRatio = THREE.MathUtils.clamp(this.spec.suspensionStiffness / 40, 0.75, 1.65);
+        const springForce = compression * 2.0 * wheelLoad * stiffnessRatio;
+        const damperForce = compVel * 0.22 * wheelLoad;
+        const maxSuspForce = wheelLoad * 2.35;
+        const suspForceMag = THREE.MathUtils.clamp(springForce - damperForce, 0, maxSuspForce);
 
         const contactPt = this.tmpWheelWorld.clone().addScaledVector(this.tmpRayDir, hitDist);
         wState.contactPoint.copy(contactPt);
