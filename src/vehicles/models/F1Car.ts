@@ -3,14 +3,20 @@ import * as THREE from 'three';
 export function buildF1CarModel(): THREE.Group {
   const root = new THREE.Group();
 
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.55 });
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xbbe814, roughness: 0.18, metalness: 0.55 });
   const accentMat = new THREE.MeshStandardMaterial({
-    color: 0x00e5ff,
-    emissive: 0x004d66,
-    emissiveIntensity: 0.35,
+    color: 0x11151c,
     roughness: 0.28,
     metalness: 0.45
   });
+  const redStripeMat = new THREE.MeshStandardMaterial({
+    color: 0xff2a4b,
+    emissive: 0x44000c,
+    emissiveIntensity: 0.25,
+    roughness: 0.22,
+    metalness: 0.4
+  });
+  const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.04, metalness: 0.98 });
   const carbonMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5, metalness: 0.3 });
   const helmetMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.2, metalness: 0.4 });
   const visorMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.05, metalness: 0.95 });
@@ -47,13 +53,21 @@ export function buildF1CarModel(): THREE.Group {
     pod.castShadow = true;
     root.add(pod);
 
-    const podStripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 1.7), accentMat);
+    const podStripe = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.07, 1.7), redStripeMat);
     podStripe.position.set(side * 0.54, 0.44, 0.28);
     root.add(podStripe);
 
     const intake = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.26, 0.08), carbonMat);
     intake.position.set(side * 0.54, 0.34, -0.6);
     root.add(intake);
+
+    // Aerodynamic side mirrors
+    const mirrorPod = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.09), bodyMat);
+    mirrorPod.position.set(side * 0.48, 0.62, -0.45);
+    root.add(mirrorPod);
+    const mirrorFace = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.045), mirrorMat);
+    mirrorFace.position.set(side * 0.48, 0.62, -0.402);
+    root.add(mirrorFace);
   }
 
   // Engine cover & shark fin

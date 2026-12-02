@@ -68,17 +68,34 @@ export function createWheelMesh(
 
   // Rim hub + spokes
   const rimRadius = spec.radius * 0.58;
-  const rimGeo = new THREE.CylinderGeometry(rimRadius, rimRadius, spec.width * 0.9, 16);
+  const rimGeo = new THREE.CylinderGeometry(rimRadius, rimRadius, spec.width * 0.88, 16);
   rimGeo.rotateZ(Math.PI / 2);
-  const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, metalness: 0.75, roughness: 0.25 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, metalness: 0.82, roughness: 0.2 });
   const rim = new THREE.Mesh(rimGeo, rimMat);
   spinGroup.add(rim);
 
-  const spokeGeo = new THREE.BoxGeometry(spec.width * 0.95, rimRadius * 1.85, 0.035);
+  const spokeGeo = new THREE.BoxGeometry(spec.width * 0.94, rimRadius * 1.85, 0.032);
   for (let i = 0; i < spokes; i++) {
     const spoke = new THREE.Mesh(spokeGeo, rimMat);
     spoke.rotation.x = (i / spokes) * Math.PI;
     spinGroup.add(spoke);
+  }
+
+  // Ventilated brake disc (spins with wheel) + stationary caliper on steerPivot
+  if (!lugged && spec.width > 0.1) {
+    const discGeo = new THREE.CylinderGeometry(rimRadius * 0.78, rimRadius * 0.78, 0.025, 16);
+    discGeo.rotateZ(Math.PI / 2);
+    const discMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.9, roughness: 0.28 });
+    const disc = new THREE.Mesh(discGeo, discMat);
+    spinGroup.add(disc);
+
+    const caliperColor = stripeColor ?? 0xef4444;
+    const caliper = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, rimRadius * 0.45, rimRadius * 0.36),
+      new THREE.MeshStandardMaterial({ color: caliperColor, metalness: 0.4, roughness: 0.35 })
+    );
+    caliper.position.set(0, rimRadius * 0.42, -rimRadius * 0.42);
+    steerPivot.add(caliper);
   }
 
   return { steerPivot, spinGroup };

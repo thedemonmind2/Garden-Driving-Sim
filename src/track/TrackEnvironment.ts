@@ -28,17 +28,18 @@ export class TrackEnvironment {
   }
 
   private buildSkyAndLighting(): void {
-    // Rich atmospheric sky gradient dome
+    // Rich atmospheric sky gradient dome (deep zenith to warm golden horizon)
     const skyGeo = new THREE.SphereGeometry(1400, 32, 20);
     const skyCanvas = document.createElement('canvas');
     skyCanvas.width = 4;
     skyCanvas.height = 256;
     const ctx = skyCanvas.getContext('2d')!;
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#0a1f44');
-    grad.addColorStop(0.35, '#2b6cb0');
-    grad.addColorStop(0.6, '#7eb6e8');
-    grad.addColorStop(0.74, '#cfe6f7');
+    grad.addColorStop(0.0, '#0c2d5e');
+    grad.addColorStop(0.32, '#2463a8');
+    grad.addColorStop(0.55, '#68a8dc');
+    grad.addColorStop(0.69, '#b8d7eb');
+    grad.addColorStop(0.76, '#f2dfc7');
     grad.addColorStop(1.0, '#e8eef2');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 4, 256);
@@ -48,12 +49,21 @@ export class TrackEnvironment {
     const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
     this.group.add(new THREE.Mesh(skyGeo, skyMat));
 
-    this.scene.fog = new THREE.FogExp2(0xc8ddf0, 0.00085);
+    // Horizon Sun Disc + soft atmospheric glare
+    const sunDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(42, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfff6dc, fog: false })
+    );
+    sunDisc.position.set(420, 145, -720);
+    sunDisc.lookAt(0, 0, 0);
+    this.group.add(sunDisc);
 
-    this.hemiLight = new THREE.HemisphereLight(0xaad4ff, 0x3b4d2b, 0.72);
+    this.scene.fog = new THREE.FogExp2(0xd8e2ea, 0.00078);
+
+    this.hemiLight = new THREE.HemisphereLight(0xb8dcff, 0x4b5338, 0.78);
     this.group.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff5e4, 2.1);
+    this.sunLight = new THREE.DirectionalLight(0xffedd2, 2.35);
     this.sunLight.position.set(160, 220, 110);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
@@ -178,14 +188,35 @@ export class TrackEnvironment {
     return tex;
   }
 
+  private createAsphaltBumpTexture(): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 6000; i++) {
+      const x = Math.random() * 256;
+      const y = Math.random() * 256;
+      const v = 90 + Math.floor(Math.random() * 90);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
   private createKerbTexture(): THREE.CanvasTexture {
     const canvas = document.createElement('canvas');
     canvas.width = 64;
     canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#d92626';
+    ctx.fillStyle = '#0284c7';
     ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = '#f4f6f8';
+    ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 64, 64, 64);
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -250,9 +281,13 @@ export class TrackEnvironment {
     trackGeo.setIndex(indices);
     trackGeo.computeVertexNormals();
 
+    const asphaltBump = this.createAsphaltBumpTexture();
     const trackMat = new THREE.MeshStandardMaterial({
       map: this.createAsphaltTexture(),
-      roughness: 0.78,
+      bumpMap: asphaltBump,
+      bumpScale: 0.035,
+      roughnessMap: asphaltBump,
+      roughness: 0.82,
       metalness: 0.08
     });
     const trackMesh = new THREE.Mesh(trackGeo, trackMat);
@@ -267,12 +302,34 @@ export class TrackEnvironment {
     runoffGeo.computeVertexNormals();
 
     const runoffMat = new THREE.MeshStandardMaterial({
-      color: 0x5d5a52,
+      color: 0xa3926f,
       roughness: 0.96
     });
     const runoffMesh = new THREE.Mesh(runoffGeo, runoffMat);
     runoffMesh.receiveShadow = true;
     this.group.add(runoffMesh);
+
+    // Racing-line chevron guide (1 instanced draw call)
+    const chevGeo = new THREE.PlaneGeometry(1.15, 1.8);
+    chevGeo.rotateX(-Math.PI / 2);
+    const chevMat = new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false
+    });
+    const chevStep = 4;
+    const chevCount = Math.floor(count / chevStep);
+    const chevMesh = new THREE.InstancedMesh(chevGeo, chevMat, chevCount);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < chevCount; i++) {
+      const s = samples[i * chevStep];
+      dummy.position.set(s.position.x, s.position.y + 0.045, s.position.z);
+      dummy.rotation.set(0, Math.atan2(s.tangent.x, s.tangent.z), 0);
+      dummy.updateMatrix();
+      chevMesh.setMatrixAt(i, dummy.matrix);
+    }
+    this.group.add(chevMesh);
 
     // Physics trimesh uses the wider track+runoff ribbon so cars smoothly climb/descend elevation
     this.trackPhysicsVertices = new Float32Array(runoffPositions.map((v, idx) => (idx % 3 === 1 ? v + 0.05 : v)));

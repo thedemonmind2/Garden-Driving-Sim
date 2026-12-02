@@ -34,8 +34,11 @@ export class Game {
     graphics: this.isMobileDevice ? 'medium' : 'high',
     muted: false,
     masterVolume: 0.7,
-    showTouchControls: this.isMobileDevice
+    showTouchControls: this.isMobileDevice,
+    rearViewMirror: false
   };
+
+  private readonly mirrorCamera = new THREE.PerspectiveCamera(58, 180 / 56, 0.3, 600);
 
   public vehiclePhysics: VehiclePhysics | null = null;
   public vehicleVisual: BuiltVehicleVisual | null = null;
@@ -75,8 +78,46 @@ export class Game {
     uiRoot.appendChild(this.menus.container);
 
     this.wireCallbacks();
+    this.setupEnvironmentReflections();
     window.addEventListener('resize', this.handleResize);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
+
+  private setupEnvironmentReflections(): void {
+    // Lightweight procedural sky/ground PMREM env map for realistic car paint & mirror reflections
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+
+    const skyGeo = new THREE.SphereGeometry(20, 16, 12);
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 4;
+    skyCanvas.height = 128;
+    const ctx = skyCanvas.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0.0, '#1e4e8c');
+    grad.addColorStop(0.45, '#8ec5f0');
+    grad.addColorStop(0.52, '#e2eef8');
+    grad.addColorStop(0.55, '#3b4536');
+    grad.addColorStop(1.0, '#1e242b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 128);
+
+    const envTex = new THREE.CanvasTexture(skyCanvas);
+    envTex.colorSpace = THREE.SRGBColorSpace;
+    envScene.add(new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ map: envTex, side: THREE.BackSide })));
+
+    const rt = pmrem.fromScene(envScene, 0.03);
+    this.scene.environment = rt.texture;
+    envTex.dispose();
+    skyGeo.dispose();
+    pmrem.dispose();
+  }
+
+  private handleVisibilityChange = (): void => {
+    if (!document.hidden) {
+      this.lastTime = performance.now();
+    }
+  };
 
   private createInitialLapState(): LapState {
     return {
@@ -221,6 +262,7 @@ export class Game {
 
     const spec = VEHICLE_SPECS[id];
     const start = this.spline.getStartTransform();
+    start.position.y = this.physicsWorld.getSurfaceHeightAt(start.position.x, start.position.z, start.position.y);
     this.vehiclePhysics = new VehiclePhysics(this.physicsWorld.world, spec, start.position, start.quaternion);
     this.vehicleVisual = VehicleFactory.createVehicleVisual(spec);
     this.scene.add(this.vehicleVisual.root);
@@ -233,7 +275,8 @@ export class Game {
     const t = this.vehiclePhysics.body.translation();
     const closest = this.spline.getClosestSample(new THREE.Vector3(t.x, t.y, t.z));
     const s = closest.sample;
-    const pos = s.position.clone().add(new THREE.Vector3(0, 0.5, 0));
+    const surfaceY = this.physicsWorld.getSurfaceHeightAt(s.position.x, s.position.z, s.position.y);
+    const pos = new THREE.Vector3(s.position.x, surfaceY, s.position.z);
     const mat = new THREE.Matrix4().lookAt(pos, pos.clone().add(s.tangent), new THREE.Vector3(0, 1, 0));
     const quat = new THREE.Quaternion().setFromRotationMatrix(mat);
     this.vehiclePhysics.reset(pos, quat);
@@ -299,6 +342,8 @@ export class Game {
       const inputState = this.input.getVehicleInput();
       this.vehiclePhysics.update(dt, inputState);
       this.physicsWorld.step(dt);
+      const startFallback = this.spline.getStartTransform();
+      this.vehiclePhysics.enforceSafetyClamps(startFallback.position, startFallback.quaternion);
 
       const t = this.vehiclePhysics.body.translation();
       const r = this.vehiclePhysics.body.rotation();
@@ -345,7 +390,34 @@ export class Game {
       }
     }
 
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
     this.renderer.render(this.scene, this.camera);
+
+    // Optional low-res rear-view mirror pass (off by default on mobile/low-end)
+    if (this.settings.rearViewMirror && this.isPlaying && !this.isPaused && this.vehicleVisual) {
+      const mw = 180;
+      const mh = 56;
+      const mx = Math.floor((window.innerWidth - mw) / 2);
+      const my = window.innerHeight - mh - 74;
+
+      const vPos = this.vehicleVisual.root.position;
+      const vQuat = this.vehicleVisual.root.quaternion;
+      const backward = new THREE.Vector3(0, 0, 1).applyQuaternion(vQuat).normalize();
+      this.mirrorCamera.position.copy(vPos).add(new THREE.Vector3(0, 1.55, 0)).addScaledVector(backward, 0.4);
+      this.mirrorCamera.lookAt(this.mirrorCamera.position.clone().addScaledVector(backward, 30));
+
+      const prevShadows = this.renderer.shadowMap.enabled;
+      this.renderer.shadowMap.enabled = false;
+      this.renderer.setScissorTest(true);
+      this.renderer.setViewport(mx, my, mw, mh);
+      this.renderer.setScissor(mx, my, mw, mh);
+      this.renderer.clearDepth();
+      this.renderer.render(this.scene, this.mirrorCamera);
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      this.renderer.shadowMap.enabled = prevShadows;
+    }
   };
 
   private disposeObject3D(obj: THREE.Object3D): void {
@@ -364,6 +436,7 @@ export class Game {
   public dispose(): void {
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.handleResize);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     this.input.dispose();
     this.renderer.dispose();
   }

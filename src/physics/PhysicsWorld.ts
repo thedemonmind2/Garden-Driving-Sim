@@ -51,8 +51,18 @@ export class PhysicsWorld {
     }
   }
 
+  public getSurfaceHeightAt(x: number, z: number, fallbackY = 0): number {
+    if (!this.initialized) return fallbackY;
+    const ray = new RAPIER.Ray({ x, y: fallbackY + 12, z }, { x: 0, y: -1, z: 0 });
+    const hit = this.world.castRay(ray, 30, true);
+    if (hit) {
+      return fallbackY + 12 - hit.timeOfImpact;
+    }
+    return fallbackY;
+  }
+
   public step(dt: number): void {
-    this.world.timestep = Math.min(dt, 1 / 30);
+    this.world.timestep = Math.min(Math.max(dt, 1 / 120), 1 / 30);
     this.world.step();
   }
 }

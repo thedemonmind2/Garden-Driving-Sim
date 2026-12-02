@@ -91,4 +91,5 @@ export interface GameSettings {
   muted: boolean;
   masterVolume: number;
   showTouchControls: boolean;
+  rearViewMirror: boolean;
 }

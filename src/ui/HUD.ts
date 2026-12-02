@@ -20,15 +20,25 @@ export class HUD {
   private lapNumEl!: HTMLElement;
   private curLapEl!: HTMLElement;
   private bestLapEl!: HTMLElement;
+  private bestLapBottomEl!: HTMLElement;
   private lastLapEl!: HTMLElement;
   private validityEl!: HTMLElement;
+  private timerValidityEl!: HTMLElement;
+  private offTrackBannerEl!: HTMLElement;
   private absBadgeEl!: HTMLElement;
   private tcBadgeEl!: HTMLElement;
   private driftBadgeEl!: HTMLElement;
   private minimapCtx!: CanvasRenderingContext2D;
+  private traceCtx!: CanvasRenderingContext2D;
   private minimapBounds = { minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
   private touchControlsEl!: HTMLElement;
   private testingSwitcherEl!: HTMLElement;
+
+  // Rolling telemetry trace buffers
+  private readonly traceLen = 80;
+  private thrHistory = new Float32Array(80);
+  private brkHistory = new Float32Array(80);
+  private strHistory = new Float32Array(80);
 
   public onCameraClick?: () => void;
   public onMuteClick?: () => void;
@@ -59,36 +69,48 @@ export class HUD {
   private render(): void {
     this.container.innerHTML = `
       <div class="hud-top-bar">
-        <div class="hud-top-left">
-          <div class="hud-pill mode-pill" id="hud-mode-badge">FREE DRIVE</div>
-          <button class="hud-btn" id="hud-cam-btn" title="Change Camera (C)">CAM: <span id="hud-cam-mode">CHASE</span></button>
-          <button class="hud-btn" id="hud-reset-btn" title="Reset Vehicle (R)">RESET</button>
-          <button class="hud-btn" id="hud-mute-btn" title="Mute / Unmute">AUDIO</button>
-          <button class="hud-btn danger" id="hud-pause-btn" title="Pause (ESC)">PAUSE</button>
+        <!-- TOP LEFT: Session Pill + White-Outlined Minimap -->
+        <div class="hud-left-cluster">
+          <div class="lc-session-box">
+            <div class="lc-session-top">
+              <span class="lc-mode" id="hud-mode-badge">FREE DRIVE</span>
+              <span class="lc-lap">LAP <strong id="hud-lap-num">1</strong></span>
+              <span class="lap-validity valid" id="hud-validity">VALID</span>
+            </div>
+            <div class="lc-session-sub">DRY &nbsp; AIR 27° &nbsp; TRACK 41°</div>
+          </div>
+          <div class="hud-minimap-clean">
+            <canvas id="hud-minimap" width="168" height="128"></canvas>
+          </div>
         </div>
 
-        <div class="hud-lap-panel">
-          <div class="lap-col">
-            <span class="lap-label">LAP</span>
-            <span class="lap-val" id="hud-lap-num">1</span>
+        <!-- TOP CENTER: Controls + Off-Track Warning -->
+        <div class="hud-center-cluster">
+          <div class="hud-quick-actions">
+            <button class="hud-btn" id="hud-cam-btn" title="Change Camera (C)">CAM: <span id="hud-cam-mode">CHASE</span></button>
+            <button class="hud-btn" id="hud-reset-btn" title="Reset Vehicle (R)">RESET</button>
+            <button class="hud-btn" id="hud-mute-btn" title="Mute / Unmute">AUDIO</button>
+            <button class="hud-btn danger" id="hud-pause-btn" title="Pause (ESC)">PAUSE</button>
           </div>
-          <div class="lap-col">
-            <span class="lap-label">CURRENT</span>
-            <span class="lap-val mono" id="hud-cur-lap">00:00.00</span>
+          <div class="lc-offtrack-banner hidden" id="hud-offtrack-banner">
+            <span class="ot-tag">TRACK LIMITS</span>
+            <span>OFF THE TRACK · LAP INVALID</span>
           </div>
-          <div class="lap-col">
-            <span class="lap-label">BEST</span>
-            <span class="lap-val mono cyan" id="hud-best-lap">--:--.--</span>
-          </div>
-          <div class="lap-col">
-            <span class="lap-label">LAST</span>
-            <span class="lap-val mono" id="hud-last-lap">--:--.--</span>
-          </div>
-          <div class="lap-validity valid" id="hud-validity">VALID LAP</div>
         </div>
 
-        <div class="hud-minimap-wrap">
-          <canvas id="hud-minimap" width="164" height="140"></canvas>
+        <!-- TOP RIGHT: LibreCorsa Timing Box -->
+        <div class="lc-timer-box">
+          <div class="lc-timer-header">
+            <span class="lc-timer-big" id="hud-cur-lap">0:00.000</span>
+            <div class="lc-timer-meta">
+              <span>LAP TIME</span>
+              <span class="lc-timer-val" id="hud-timer-valid">VALID</span>
+            </div>
+          </div>
+          <div class="lc-timer-splits">
+            <div><span>LAST</span><strong id="hud-last-lap">--:--.--</strong></div>
+            <div><span>BEST</span><strong class="cyan" id="hud-best-lap">--:--.--</strong></div>
+          </div>
         </div>
       </div>
 
@@ -99,47 +121,58 @@ export class HUD {
         ).join('')}
       </div>
 
-      <div class="hud-bottom-row">
-        <div class="hud-status-card">
-          <div class="veh-title" id="hud-veh-name">Apex F1-26</div>
-          <div class="status-meter">
-            <span>FUEL</span>
-            <div class="meter-track"><div class="meter-fill cyan" id="hud-fuel-bar" style="width:100%"></div></div>
+      <div class="hud-bottom-broadcast">
+        <!-- BOTTOM LEFT: Live Telemetry Trace -->
+        <div class="lc-trace-card">
+          <div class="lc-trace-header">
+            <span class="t-thr">THR</span>
+            <span class="t-brk">BRK</span>
+            <span class="t-str">STR</span>
           </div>
-          <div class="status-meter">
-            <span>DAMAGE</span>
-            <div class="meter-track"><div class="meter-fill red" id="hud-damage-bar" style="width:0%"></div></div>
-          </div>
-          <div class="status-badges">
-            <span class="s-badge" id="hud-abs">ABS</span>
-            <span class="s-badge" id="hud-tc">TC</span>
-            <span class="s-badge warn" id="hud-drift">DRIFT</span>
+          <div class="lc-trace-body">
+            <canvas id="hud-trace" width="160" height="58"></canvas>
+            <div class="lc-mini-pedals">
+              <div class="pedal-track"><div class="pedal-fill brake" id="hud-brake-bar"></div></div>
+              <div class="pedal-track"><div class="pedal-fill throttle" id="hud-throttle-bar"></div></div>
+            </div>
           </div>
         </div>
 
-        <div class="hud-tacho-card">
-          <div class="pedal-bars">
-            <div class="pedal-col">
-              <div class="pedal-track"><div class="pedal-fill brake" id="hud-brake-bar"></div></div>
-              <span>BRK</span>
-            </div>
-            <div class="pedal-col">
-              <div class="pedal-track"><div class="pedal-fill throttle" id="hud-throttle-bar"></div></div>
-              <span>THR</span>
+        <!-- BOTTOM CENTER: LibreCorsa Broadcast Dash -->
+        <div class="lc-dash-bar">
+          <div class="lc-dash-wing left">
+            <div class="veh-title" id="hud-veh-name">Apex F1-26</div>
+            <div class="lc-meters">
+              <div class="status-meter">
+                <span>FUEL</span>
+                <div class="meter-track"><div class="meter-fill cyan" id="hud-fuel-bar" style="width:100%"></div></div>
+              </div>
+              <div class="status-meter">
+                <span>DMG</span>
+                <div class="meter-track"><div class="meter-fill red" id="hud-damage-bar" style="width:0%"></div></div>
+              </div>
             </div>
           </div>
 
-          <div class="speed-gear-wrap">
+          <div class="lc-speed-center">
             <div class="speed-block">
               <div class="speed-digits" id="hud-speed">0</div>
               <div class="speed-unit">KM/H</div>
             </div>
-            <div class="gear-box" id="hud-gear">N</div>
+            <div class="lc-gear-tilted" id="hud-gear">N</div>
           </div>
 
-          <div class="rpm-section">
+          <div class="lc-dash-wing right">
+            <div class="lc-best-mini">BEST <strong id="hud-best-bottom">--:--.--</strong></div>
             <div class="rpm-bar-bg"><div class="rpm-bar-fill" id="hud-rpm-bar"></div></div>
-            <div class="rpm-label" id="hud-rpm-text">0 RPM</div>
+            <div class="lc-wing-bottom">
+              <div class="status-badges">
+                <span class="s-badge" id="hud-abs">ABS</span>
+                <span class="s-badge" id="hud-tc">TC</span>
+                <span class="s-badge warn" id="hud-drift">DRIFT</span>
+              </div>
+              <span class="rpm-label" id="hud-rpm-text">0 RPM</span>
+            </div>
           </div>
         </div>
       </div>
@@ -171,16 +204,19 @@ export class HUD {
     this.lapNumEl = this.container.querySelector('#hud-lap-num')!;
     this.curLapEl = this.container.querySelector('#hud-cur-lap')!;
     this.bestLapEl = this.container.querySelector('#hud-best-lap')!;
+    this.bestLapBottomEl = this.container.querySelector('#hud-best-bottom')!;
     this.lastLapEl = this.container.querySelector('#hud-last-lap')!;
     this.validityEl = this.container.querySelector('#hud-validity')!;
+    this.timerValidityEl = this.container.querySelector('#hud-timer-valid')!;
+    this.offTrackBannerEl = this.container.querySelector('#hud-offtrack-banner')!;
     this.absBadgeEl = this.container.querySelector('#hud-abs')!;
     this.tcBadgeEl = this.container.querySelector('#hud-tc')!;
     this.driftBadgeEl = this.container.querySelector('#hud-drift')!;
     this.touchControlsEl = this.container.querySelector('#touch-controls')!;
     this.testingSwitcherEl = this.container.querySelector('#hud-testing-switcher')!;
 
-    const mapCanvas = this.container.querySelector('#hud-minimap') as HTMLCanvasElement;
-    this.minimapCtx = mapCanvas.getContext('2d')!;
+    this.minimapCtx = (this.container.querySelector('#hud-minimap') as HTMLCanvasElement).getContext('2d')!;
+    this.traceCtx = (this.container.querySelector('#hud-trace') as HTMLCanvasElement).getContext('2d')!;
 
     this.container.querySelector('#hud-cam-btn')!.addEventListener('click', () => this.onCameraClick?.());
     this.container.querySelector('#hud-mute-btn')!.addEventListener('click', () => this.onMuteClick?.());
@@ -259,7 +295,7 @@ export class HUD {
     const rpmPct = Math.min(100, (telemetry.rpm / Math.max(1, telemetry.maxRpm)) * 100);
     this.rpmBarEl.style.width = `${rpmPct}%`;
     this.rpmBarEl.classList.toggle('redline', rpmPct > 86);
-    this.rpmTextEl.textContent = `${Math.round(telemetry.rpm)} ${spec.engineType === 'bicycle' ? 'CADENCE' : 'RPM'}`;
+    this.rpmTextEl.textContent = `${Math.round(telemetry.rpm)} ${spec.engineType === 'bicycle' ? 'CAD' : 'RPM'}`;
 
     this.throttleBarEl.style.height = `${Math.round(telemetry.throttle * 100)}%`;
     this.brakeBarEl.style.height = `${Math.round(telemetry.brake * 100)}%`;
@@ -272,14 +308,52 @@ export class HUD {
 
     this.lapNumEl.textContent = String(lap.lapNumber);
     this.curLapEl.textContent = this.formatTime(lap.currentLapMs);
-    this.bestLapEl.textContent = lap.bestLapMs !== null ? this.formatTime(lap.bestLapMs) : '--:--.--';
+    const bestText = lap.bestLapMs !== null ? this.formatTime(lap.bestLapMs) : '--:--.--';
+    this.bestLapEl.textContent = bestText;
+    this.bestLapBottomEl.textContent = bestText;
     this.lastLapEl.textContent = lap.lastLapMs !== null ? this.formatTime(lap.lastLapMs) : '--:--.--';
 
-    this.validityEl.textContent = lap.lapValid ? 'VALID LAP' : 'OFF TRACK - INVALID';
+    this.validityEl.textContent = lap.lapValid ? 'VALID' : 'INVALID';
     this.validityEl.classList.toggle('valid', lap.lapValid);
     this.validityEl.classList.toggle('invalid', !lap.lapValid);
+    this.timerValidityEl.textContent = lap.lapValid ? 'VALID' : 'INVALID';
+    this.timerValidityEl.classList.toggle('invalid', !lap.lapValid);
+    this.offTrackBannerEl.classList.toggle('hidden', lap.lapValid);
 
     this.drawMinimap(playerPos);
+    this.drawTrace(telemetry);
+  }
+
+  private drawTrace(t: VehicleTelemetry): void {
+    this.thrHistory.copyWithin(0, 1);
+    this.brkHistory.copyWithin(0, 1);
+    this.strHistory.copyWithin(0, 1);
+    const last = this.traceLen - 1;
+    this.thrHistory[last] = t.throttle;
+    this.brkHistory[last] = t.brake;
+    this.strHistory[last] = 0.5 + t.steer * 0.45;
+
+    const ctx = this.traceCtx;
+    const w = ctx.canvas.width;
+    const h = ctx.canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    const plot = (arr: Float32Array, color: string) => {
+      ctx.beginPath();
+      for (let i = 0; i < this.traceLen; i++) {
+        const x = (i / (this.traceLen - 1)) * w;
+        const y = h - 4 - arr[i] * (h - 8);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    };
+
+    plot(this.strHistory, '#38bdf8');
+    plot(this.brkHistory, '#ff2a4b');
+    plot(this.thrHistory, '#00e676');
   }
 
   private drawMinimap(playerPos: THREE.Vector3): void {
@@ -289,36 +363,39 @@ export class HUD {
     ctx.clearRect(0, 0, w, h);
 
     const { minX, maxX, minZ, maxZ } = this.minimapBounds;
-    const scale = Math.min((w - 16) / (maxX - minX), (h - 16) / (maxZ - minZ));
+    const scale = Math.min((w - 20) / (maxX - minX), (h - 20) / (maxZ - minZ));
     const offsetX = (w - (maxX - minX) * scale) / 2;
     const offsetY = (h - (maxZ - minZ) * scale) / 2;
 
     const toX = (x: number) => offsetX + (x - minX) * scale;
     const toY = (z: number) => offsetY + (z - minZ) * scale;
 
-    // Circuit path
+    // White-outlined black track silhouette (LibreCorsa style)
     ctx.beginPath();
     this.spline.minimapPoints.forEach((p, idx) => {
       if (idx === 0) ctx.moveTo(toX(p.x), toY(p.z));
       else ctx.lineTo(toX(p.x), toY(p.z));
     });
     ctx.closePath();
-    ctx.strokeStyle = 'rgba(0, 229, 255, 0.55)';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6.5;
+    ctx.stroke();
+    ctx.strokeStyle = '#0b101b';
+    ctx.lineWidth = 3.2;
     ctx.stroke();
 
-    // Start/Finish marker
+    // Start/Finish tick
     const s0 = this.spline.samples[0].position;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(toX(s0.x) - 3, toY(s0.z) - 3, 6, 6);
 
-    // Player dot
+    // Acid-lime player dot
     ctx.beginPath();
-    ctx.arc(toX(playerPos.x), toY(playerPos.z), 4.8, 0, Math.PI * 2);
-    ctx.fillStyle = '#ff2a4b';
+    ctx.arc(toX(playerPos.x), toY(playerPos.z), 5.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#d9ff00';
     ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#090d16';
     ctx.stroke();
   }
 
@@ -327,6 +404,6 @@ export class HUD {
     const mins = Math.floor(totalSec / 60);
     const secs = Math.floor(totalSec % 60);
     const centis = Math.floor((ms % 1000) / 10);
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+    return `${mins}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
   }
 }

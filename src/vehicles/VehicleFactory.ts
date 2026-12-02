@@ -54,7 +54,7 @@ export class VehicleFactory {
   private static getWheelOptions(id: VehicleId) {
     switch (id) {
       case 'f1':
-        return { rimColor: 0x334155, tireColor: 0x14161a, stripeColor: 0x00e5ff, spokes: 8 };
+        return { rimColor: 0x262b34, tireColor: 0x14161a, stripeColor: 0xff2a4b, spokes: 8 };
       case 'tractor':
         return { rimColor: 0xfacc15, tireColor: 0x15171a, spokes: 6, lugged: true };
       case 'bullet':

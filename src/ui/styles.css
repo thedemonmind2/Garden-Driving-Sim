@@ -825,6 +825,264 @@ kbd {
   margin-top: 2px;
 }
 
+/* ================= LIBRECORSA BROADCAST HUD OVERRIDES ================= */
+.hud-left-cluster {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lc-session-box {
+  background: rgba(11, 15, 24, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 7px 12px;
+  backdrop-filter: blur(8px);
+}
+
+.lc-session-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.lc-mode {
+  color: #fff;
+}
+
+.lc-lap {
+  color: var(--text-muted);
+}
+
+.lc-lap strong {
+  color: #fff;
+}
+
+.lc-session-sub {
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.hud-minimap-clean {
+  width: fit-content;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.7));
+}
+
+.hud-center-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.lc-offtrack-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(18, 10, 14, 0.9);
+  border: 1px solid var(--red);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  box-shadow: 0 0 18px rgba(255, 42, 75, 0.35);
+}
+
+.ot-tag {
+  background: var(--red);
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+}
+
+.lc-timer-box {
+  background: rgba(11, 15, 24, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 8px 14px;
+  min-width: 215px;
+  backdrop-filter: blur(8px);
+}
+
+.lc-timer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 6px;
+}
+
+.lc-timer-big {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 1.45rem;
+  font-weight: 900;
+  color: #fff;
+}
+
+.lc-timer-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 0.65rem;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.lc-timer-val {
+  color: var(--green);
+  font-weight: 700;
+}
+
+.lc-timer-val.invalid {
+  color: var(--red);
+}
+
+.lc-timer-splits {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 6px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.lc-timer-splits strong {
+  color: #fff;
+  font-family: 'Orbitron', sans-serif;
+  margin-left: 6px;
+}
+
+.lc-timer-splits strong.cyan {
+  color: var(--cyan);
+}
+
+.hud-bottom-broadcast {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+}
+
+.lc-trace-card {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  background: rgba(11, 15, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  padding: 6px 8px;
+  backdrop-filter: blur(8px);
+}
+
+.lc-trace-header {
+  display: flex;
+  gap: 8px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: 4px;
+}
+
+.t-thr { color: var(--green); }
+.t-brk { color: var(--red); }
+.t-str { color: var(--cyan); }
+
+.lc-trace-body {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.lc-mini-pedals {
+  display: flex;
+  gap: 4px;
+}
+
+.lc-dash-bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  background: linear-gradient(180deg, rgba(16, 22, 34, 0.9), rgba(9, 13, 22, 0.94));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  padding: 10px 20px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.lc-dash-wing {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 155px;
+}
+
+.lc-meters {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc-speed-center {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.lc-gear-tilted {
+  width: 56px;
+  height: 60px;
+  background: #d9ff00;
+  color: #080c14;
+  border-radius: 6px;
+  transform: skewX(-10deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Orbitron', sans-serif;
+  font-size: 2.2rem;
+  font-weight: 900;
+  box-shadow: 0 4px 16px rgba(217, 255, 0, 0.35);
+}
+
+.lc-best-mini {
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: space-between;
+}
+
+.lc-best-mini strong {
+  color: var(--cyan);
+  font-family: 'Orbitron', sans-serif;
+}
+
+.lc-wing-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* ================= TOUCH CONTROLS ================= */
 .touch-controls {
   position: fixed;
@@ -876,52 +1134,47 @@ kbd {
   .hud-btn,
   .hud-pill {
     padding: 5px 8px;
-    font-size: 0.72rem;
+    font-size: 0.7rem;
   }
-  .hud-lap-panel {
-    padding: 5px 10px;
-    gap: 10px;
-    order: 3;
-    width: 100%;
-    justify-content: space-around;
+  .lc-session-box {
+    padding: 5px 8px;
   }
-  .lap-val {
-    font-size: 0.82rem;
-  }
-  .hud-minimap-wrap {
-    padding: 3px;
+  .lc-session-sub {
+    display: none;
   }
   #hud-minimap {
-    width: 110px;
-    height: 92px;
+    width: 104px;
+    height: 78px;
   }
-  .hud-status-card {
+  .lc-timer-box {
+    min-width: 150px;
+    padding: 5px 9px;
+  }
+  .lc-timer-big {
+    font-size: 1.05rem;
+  }
+  .lc-trace-card,
+  .lc-dash-wing {
     display: none;
   }
-  .hud-bottom-row {
-    justify-content: center;
-  }
-  .hud-tacho-card {
-    min-width: 210px;
-    padding: 8px 12px;
-  }
-  .pedal-bars {
-    display: none;
+  .lc-dash-bar {
+    padding: 6px 14px;
+    gap: 10px;
   }
   .speed-digits {
-    font-size: 1.9rem;
+    font-size: 1.8rem;
   }
-  .gear-box {
+  .lc-gear-tilted {
     width: 42px;
-    height: 42px;
-    font-size: 1.35rem;
+    height: 46px;
+    font-size: 1.5rem;
   }
   .touch-controls {
     inset: auto 12px 14px 12px;
   }
   .touch-btn {
-    width: 62px;
-    height: 62px;
+    width: 60px;
+    height: 60px;
   }
   .garage-layout {
     height: 94vh;

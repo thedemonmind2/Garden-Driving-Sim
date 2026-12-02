@@ -33,6 +33,7 @@ export class VehiclePhysics {
   private prevSpeedMs = 0;
   private fuel = 100;
   private damage = 0;
+  private spawnGraceTimer = 0.5;
 
   // Reusable math objects (zero GC in hot loop)
   private readonly tmpPos = new THREE.Vector3();
@@ -76,11 +77,12 @@ export class VehiclePhysics {
   }
 
   private createBody(spawnPos: THREE.Vector3, spawnQuat: THREE.Quaternion): void {
+    const safeClearance = this.getSafeSpawnClearance();
     const rbDesc = RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(spawnPos.x, spawnPos.y + 0.6, spawnPos.z)
+      .setTranslation(spawnPos.x, spawnPos.y + safeClearance, spawnPos.z)
       .setRotation({ x: spawnQuat.x, y: spawnQuat.y, z: spawnQuat.z, w: spawnQuat.w })
-      .setLinearDamping(0.05)
-      .setAngularDamping(this.spec.twoWheeler ? 3.5 : 0.45)
+      .setLinearDamping(0.06)
+      .setAngularDamping(this.spec.twoWheeler ? 3.5 : 0.55)
       .setCanSleep(false);
 
     this.body = this.world.createRigidBody(rbDesc);
@@ -106,17 +108,39 @@ export class VehiclePhysics {
     }));
   }
 
+  private getSafeSpawnClearance(): number {
+    // Place vehicle just above track surface with suspension slightly unloaded
+    const maxWheelR = Math.max(...this.spec.wheels.map((w) => w.radius));
+    return Math.max(0.18, maxWheelR * 0.35 + 0.12);
+  }
+
   public reset(pos: THREE.Vector3, quat: THREE.Quaternion): void {
-    this.body.setTranslation({ x: pos.x, y: pos.y + 0.6, z: pos.z }, true);
+    const safeClearance = this.getSafeSpawnClearance();
+    this.body.setTranslation({ x: pos.x, y: pos.y + safeClearance, z: pos.z }, true);
     this.body.setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.currentSteer = 0;
     this.currentGear = 1;
+    this.gearShiftCooldown = 0;
     this.currentLean = 0;
     this.prevSpeedMs = 0;
     this.fuel = 100;
     this.damage = 0;
+    this.spawnGraceTimer = 0.5;
+    for (const w of this.wheelStates) {
+      w.compression = 0;
+      w.prevCompression = 0;
+      w.grounded = false;
+      w.steerAngle = 0;
+      w.spinAngle = 0;
+      w.skidIntensity = 0;
+    }
+    this.telemetry.speedKmh = 0;
+    this.telemetry.rpm = this.spec.idleRpm;
+    this.telemetry.gear = 0;
+    this.telemetry.throttle = 0;
+    this.telemetry.brake = 0;
   }
 
   public dispose(): void {
@@ -125,9 +149,16 @@ export class VehiclePhysics {
     }
   }
 
-  public update(dt: number, input: VehicleInputState): void {
-    const safeDt = Math.min(dt, 1 / 30);
+  public update(dt: number, rawInput: VehicleInputState): void {
+    const safeDt = Math.min(Math.max(dt, 1 / 120), 0.05);
     if (safeDt <= 0) return;
+
+    // During 0.5s spawn grace settle, ignore inputs so suspension settles without clipping/launch
+    let input = rawInput;
+    if (this.spawnGraceTimer > 0) {
+      this.spawnGraceTimer = Math.max(0, this.spawnGraceTimer - safeDt);
+      input = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    }
 
     const t = this.body.translation();
     const r = this.body.rotation();
@@ -254,10 +285,12 @@ export class VehiclePhysics {
         wState.prevCompression = compression;
         wState.compression = compression;
 
-        const suspForceMag = Math.max(
-          0,
+        const maxSuspForce = this.spec.mass * 9.81 * 3.5;
+        const suspForceMag = THREE.MathUtils.clamp(
           compression * this.spec.suspensionStiffness * this.spec.mass * 0.12 -
-            compVel * this.spec.suspensionDamping * this.spec.mass * 0.08
+            compVel * this.spec.suspensionDamping * this.spec.mass * 0.08,
+          0,
+          maxSuspForce
         );
 
         const contactPt = this.tmpWheelWorld.clone().addScaledVector(this.tmpRayDir, hitDist);
@@ -294,9 +327,11 @@ export class VehiclePhysics {
         if (input.handbrake && !wSpec.isFront) {
           grip *= 0.28;
         }
-        // Downforce boosts grip at high speed
+        // Downforce boosts grip at high speed; clamp lateral force to prevent single-step Euler overshoot
         const downforceBoost = 1 + (this.spec.downforceCoeff * speedMs * speedMs) / (this.spec.mass * 9.81 * 2.5);
-        const latForceMag = -latSpeed * grip * downforceBoost * (this.spec.mass / this.spec.wheels.length) * 5.2;
+        const rawLatForce = -latSpeed * grip * downforceBoost * (this.spec.mass / this.spec.wheels.length) * 5.2;
+        const maxLatForce = ((this.spec.mass / this.spec.wheels.length) * Math.abs(latSpeed)) / safeDt;
+        const latForceMag = THREE.MathUtils.clamp(rawLatForce, -maxLatForce, maxLatForce);
 
         // Longitudinal drive / brake force
         let longForceMag = 0;
@@ -379,5 +414,57 @@ export class VehiclePhysics {
     this.telemetry.isDrifting = totalSkid / this.spec.wheels.length > 0.35;
     this.telemetry.absActive = input.brake > 0.7 && speedKmh > 30;
     this.telemetry.tcActive = input.throttle > 0.8 && this.telemetry.isDrifting;
+  }
+
+  public enforceSafetyClamps(fallbackPos: THREE.Vector3, fallbackQuat: THREE.Quaternion): void {
+    const t = this.body.translation();
+    const r = this.body.rotation();
+    const lv = this.body.linvel();
+    const av = this.body.angvel();
+
+    const allFinite =
+      Number.isFinite(t.x) &&
+      Number.isFinite(t.y) &&
+      Number.isFinite(t.z) &&
+      Number.isFinite(r.x) &&
+      Number.isFinite(r.y) &&
+      Number.isFinite(r.z) &&
+      Number.isFinite(r.w) &&
+      Number.isFinite(lv.x) &&
+      Number.isFinite(lv.y) &&
+      Number.isFinite(lv.z) &&
+      Number.isFinite(av.x) &&
+      Number.isFinite(av.y) &&
+      Number.isFinite(av.z);
+
+    if (!allFinite || t.y < -25 || t.y > 250) {
+      this.reset(fallbackPos, fallbackQuat);
+      return;
+    }
+
+    // Hard realistic speed clamp (never allow 7000 km/h launch spikes)
+    const maxAllowedMs = Math.max((this.spec.maxSpeedKmh / 3.6) * 1.15, 18);
+    const horizSpeed = Math.hypot(lv.x, lv.z);
+    let vx = lv.x;
+    let vz = lv.z;
+    if (horizSpeed > maxAllowedMs) {
+      const scale = maxAllowedMs / horizSpeed;
+      vx *= scale;
+      vz *= scale;
+    }
+    const vy = THREE.MathUtils.clamp(lv.y, -28, 16);
+    if (vx !== lv.x || vy !== lv.y || vz !== lv.z) {
+      this.body.setLinvel({ x: vx, y: vy, z: vz }, true);
+    }
+
+    // Angular velocity clamp
+    const angMag = Math.hypot(av.x, av.y, av.z);
+    if (angMag > 10) {
+      const s = 10 / angMag;
+      this.body.setAngvel({ x: av.x * s, y: av.y * s, z: av.z * s }, true);
+    }
+
+    // Update displayed speed after clamp
+    this.telemetry.speedKmh = Math.min(Math.round(Math.hypot(vx, vy, vz) * 3.6), Math.round(this.spec.maxSpeedKmh * 1.15));
   }
 }

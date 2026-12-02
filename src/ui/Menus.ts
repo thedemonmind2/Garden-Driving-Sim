@@ -150,6 +150,10 @@ export class Menus {
               <label>ON-SCREEN TOUCH CONTROLS</label>
               <button class="menu-btn small" id="set-touch">OFF</button>
             </div>
+            <div class="setting-row">
+              <label>REAR-VIEW MIRROR (LOW-RES)</label>
+              <button class="menu-btn small" id="set-mirror">OFF</button>
+            </div>
           </div>
         </div>
       </div>
@@ -255,6 +259,12 @@ export class Menus {
       this.onSettingsChanged?.(this.settings);
     });
 
+    this.container.querySelector('#set-mirror')!.addEventListener('click', () => {
+      this.settings.rearViewMirror = !this.settings.rearViewMirror;
+      this.syncSettingsUI();
+      this.onSettingsChanged?.(this.settings);
+    });
+
     // Pause
     this.container.querySelector('#btn-resume')!.addEventListener('click', () => this.onResume?.());
     this.container.querySelector('#btn-restart')!.addEventListener('click', () => {
@@ -312,6 +322,7 @@ export class Menus {
     });
     this.container.querySelector('#set-mute')!.textContent = this.settings.muted ? 'MUTED' : 'UNMUTED';
     this.container.querySelector('#set-touch')!.textContent = this.settings.showTouchControls ? 'ON' : 'OFF';
+    this.container.querySelector('#set-mirror')!.textContent = this.settings.rearViewMirror ? 'ON' : 'OFF';
     (this.container.querySelector('#set-vol') as HTMLInputElement).value = String(Math.round(this.settings.masterVolume * 100));
   }
 
