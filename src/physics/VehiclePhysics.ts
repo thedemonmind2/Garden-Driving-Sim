@@ -256,15 +256,11 @@ export class VehiclePhysics {
     }
     this.prevSpeedMs = speedMs;
 
-    // Speed-sensitive steering (stronger stabilization when Steering Assist is enabled)
-    const speedFactor = this.assists.steeringAssist ? THREE.MathUtils.clamp(speedKmh / 140, 0, 0.65) : 0.15;
-    const targetSteer = input.steer * this.spec.maxSteerAngle * this.spec.steerSensitivity * (1 - speedFactor * 0.55);
-    const steerDelta = this.spec.steerSpeed * safeDt;
-    if (this.currentSteer < targetSteer) {
-      this.currentSteer = Math.min(targetSteer, this.currentSteer + steerDelta);
-    } else {
-      this.currentSteer = Math.max(targetSteer, this.currentSteer - steerDelta);
-    }
+    // Smooth exponential speed-sensitive steering (eliminates blocky digital A/D snap)
+    const speedFactor = this.assists.steeringAssist ? THREE.MathUtils.clamp(speedKmh / 150, 0, 0.62) : 0.12;
+    const targetSteer = input.steer * this.spec.maxSteerAngle * this.spec.steerSensitivity * (1 - speedFactor * 0.52);
+    const steerLerpRate = input.steer === 0 ? this.spec.steerSpeed * 2.2 : this.spec.steerSpeed * 1.45;
+    this.currentSteer = THREE.MathUtils.lerp(this.currentSteer, targetSteer, 1 - Math.exp(-steerLerpRate * safeDt));
 
     // Two-wheeler upright stabilization + dynamic corner lean
     if (this.spec.twoWheeler) {
@@ -402,13 +398,16 @@ export class VehiclePhysics {
 
         let grip = this.spec.lateralGrip;
         if (input.handbrake && !wSpec.isFront) {
-          grip *= 0.28;
+          grip *= 0.36; // Smooth controllable rear slide on handbrake
+        } else if (!wSpec.isFront && Math.abs(slipAngle) > 0.24) {
+          // Progressive drift breakaway on rear tyres above peak slip angle
+          grip *= THREE.MathUtils.clamp(1.0 - (Math.abs(slipAngle) - 0.24) * 0.55, 0.55, 1.0);
         }
         const downforceBoost = 1 + (this.spec.downforceCoeff * speedMs * speedMs) / (this.spec.mass * 9.81 * 2.5);
-        const normSlip = THREE.MathUtils.clamp(slipAngle / 0.22, -3.5, 3.5);
-        // Pacejka-inspired curve: peaks around ~12 deg slip, gently saturates when drifting
-        const pacejkaLat = Math.sin(1.45 * Math.atan(1.35 * normSlip));
-        const maxGripForce = Math.max(wheelLoad, suspForceMag) * grip * downforceBoost * 1.45;
+        const normSlip = THREE.MathUtils.clamp(slipAngle / 0.28, -3.5, 3.5);
+        // Smooth Pacejka-inspired curve: progressive turn-in and controllable drift plateau
+        const pacejkaLat = Math.sin(1.38 * Math.atan(1.15 * normSlip));
+        const maxGripForce = Math.max(wheelLoad, suspForceMag) * grip * downforceBoost * 1.38;
         const rawLatForce = -pacejkaLat * maxGripForce;
         const maxZeroOvershoot = (mWheel * Math.abs(latSpeed)) / safeDt;
         let latForceMag = THREE.MathUtils.clamp(rawLatForce, -maxZeroOvershoot, maxZeroOvershoot);

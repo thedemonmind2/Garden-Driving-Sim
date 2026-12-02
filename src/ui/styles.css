@@ -1089,42 +1089,82 @@ kbd {
 /* ================= TOUCH CONTROLS ================= */
 .touch-controls {
   position: fixed;
-  inset: auto 16px 120px 16px;
+  inset: auto 14px calc(14px + env(safe-area-inset-bottom, 0px)) 14px;
   display: flex;
+  align-items: flex-end;
   justify-content: space-between;
   pointer-events: none;
+  z-index: 20;
 }
 
 .touch-left,
 .touch-right {
   display: flex;
-  gap: 10px;
+  align-items: flex-end;
+  gap: 12px;
 }
 
 .touch-btn {
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  border: 2px solid var(--border-cyan);
-  background: rgba(9, 13, 22, 0.78);
-  color: #fff;
-  font-family: 'Rajdhani', sans-serif;
+  width: 72px;
+  height: 62px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(40, 215, 255, 0.45);
+  background: linear-gradient(180deg, rgba(16, 25, 39, 0.84), rgba(9, 13, 22, 0.92));
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: var(--text-main);
+  font-family: 'Orbitron', sans-serif;
   font-weight: 700;
-  font-size: 0.95rem;
+  font-size: 1.05rem;
+  letter-spacing: 0.08em;
   touch-action: none;
-  transition: transform 0.08s ease, background 0.08s ease;
+  transition: transform 0.07s ease, box-shadow 0.07s ease, background 0.07s ease;
 }
 
 .touch-btn.pressed {
-  transform: scale(0.92);
-  background: rgba(0, 229, 255, 0.28);
+  transform: scale(0.93) translateY(2px);
+  background: rgba(40, 215, 255, 0.28);
+  box-shadow: 0 0 18px rgba(40, 215, 255, 0.45);
 }
 
-.touch-btn.gas { border-color: var(--green); color: var(--green); }
-.touch-btn.gas.pressed { background: rgba(0, 230, 118, 0.32); }
-.touch-btn.brake { border-color: var(--red); color: #ff6b81; }
-.touch-btn.brake.pressed { background: rgba(255, 42, 75, 0.34); }
-.touch-btn.handbrake { width: 56px; height: 56px; align-self: center; font-size: 0.8rem; }
+.touch-btn.gas {
+  width: 66px;
+  height: 92px;
+  border-radius: 14px;
+  border-color: rgba(50, 214, 154, 0.7);
+  color: var(--green);
+  font-size: 0.85rem;
+}
+.touch-btn.gas.pressed {
+  background: rgba(50, 214, 154, 0.3);
+  box-shadow: 0 0 20px rgba(50, 214, 154, 0.45);
+}
+
+.touch-btn.brake {
+  width: 66px;
+  height: 70px;
+  border-radius: 14px;
+  border-color: rgba(255, 70, 90, 0.7);
+  color: var(--red);
+  font-size: 0.8rem;
+}
+.touch-btn.brake.pressed {
+  background: rgba(255, 70, 90, 0.32);
+  box-shadow: 0 0 20px rgba(255, 70, 90, 0.45);
+}
+
+.touch-btn.handbrake {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border-color: rgba(255, 211, 78, 0.6);
+  color: var(--amber);
+  font-size: 0.75rem;
+}
+.touch-btn.handbrake.pressed {
+  background: rgba(255, 211, 78, 0.28);
+  box-shadow: 0 0 16px rgba(255, 211, 78, 0.45);
+}
 
 @media (max-width: 920px) {
   .hud-root {
@@ -1173,11 +1213,23 @@ kbd {
     font-size: 1.5rem;
   }
   .touch-controls {
-    inset: auto 12px 14px 12px;
+    inset: auto 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px;
   }
   .touch-btn {
-    width: 60px;
-    height: 60px;
+    width: 64px;
+    height: 56px;
+  }
+  .touch-btn.gas {
+    width: 58px;
+    height: 82px;
+  }
+  .touch-btn.brake {
+    width: 58px;
+    height: 62px;
+  }
+  .touch-btn.handbrake {
+    width: 46px;
+    height: 46px;
   }
   .garage-layout {
     height: 94vh;

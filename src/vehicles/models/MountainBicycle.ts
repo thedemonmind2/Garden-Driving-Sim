@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGaugeTexture } from './interiorHelper';
 
 export function buildMountainBicycleModel(): THREE.Group {
   const root = new THREE.Group();
@@ -40,11 +41,43 @@ export function buildMountainBicycleModel(): THREE.Group {
     root.add(fork);
   }
 
-  // Flat MTB handlebar
+  // Flat MTB handlebar + rubber grips, brake levers, trigger shifters & digital cycling computer
   const bar = new THREE.Mesh(tube(0.64, 0.016), darkMat);
   bar.rotation.z = Math.PI / 2;
   bar.position.set(0, 0.94, -0.38);
   root.add(bar);
+
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 });
+  const alloyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+  for (const side of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.13, 10), gripMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(side * 0.27, 0.94, -0.38);
+    root.add(grip);
+
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.018), alloyMat);
+    lever.position.set(side * 0.2, 0.93, -0.415);
+    root.add(lever);
+
+    const shifter = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.025, 0.035), darkMat);
+    shifter.position.set(side * 0.17, 0.95, -0.37);
+    root.add(shifter);
+  }
+
+  // Stem-mounted Digital Cycling Computer
+  const cycleTex = createGaugeTexture('MTB', '#32D69A', 'cycle_lcd');
+  const compBody = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.018, 0.085), darkMat);
+  compBody.position.set(0, 0.96, -0.37);
+  compBody.rotation.x = 0.35;
+  root.add(compBody);
+
+  const compScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.055, 0.07),
+    new THREE.MeshStandardMaterial({ map: cycleTex, emissiveMap: cycleTex, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.12 })
+  );
+  compScreen.position.set(0, 0.971, -0.366);
+  compScreen.rotation.x = -Math.PI / 2 + 0.35;
+  root.add(compScreen);
 
   // Saddle
   const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.26), darkMat);

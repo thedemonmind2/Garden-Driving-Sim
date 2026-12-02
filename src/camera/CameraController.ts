@@ -33,13 +33,14 @@ export class CameraController {
     vehicleQuat: THREE.Quaternion,
     speedKmh: number,
     spec: VehicleSpec,
-    dt: number
+    dt: number,
+    velocity?: THREE.Vector3
   ): void {
     if (!this.initialized) {
       this.snapTo(vehiclePos, vehicleQuat, spec);
     }
 
-    this.computeTargets(vehiclePos, vehicleQuat, spec, speedKmh);
+    this.computeTargets(vehiclePos, vehicleQuat, spec, speedKmh, velocity);
 
     if (this.mode === 'cockpit') {
       // Crisp cockpit tracking without lag
@@ -72,7 +73,8 @@ export class CameraController {
     vehiclePos: THREE.Vector3,
     vehicleQuat: THREE.Quaternion,
     spec: VehicleSpec,
-    speedKmh: number
+    speedKmh: number,
+    velocity?: THREE.Vector3
   ): void {
     this.forward.set(0, 0, -1).applyQuaternion(vehicleQuat).normalize();
     this.up.set(0, 1, 0).applyQuaternion(vehicleQuat).normalize();
@@ -82,7 +84,10 @@ export class CameraController {
         vehicleQuat
       );
       this.desiredPos.copy(vehiclePos).add(offset);
-      this.desiredLookAt.copy(this.desiredPos).addScaledVector(this.forward, 25);
+      this.desiredLookAt
+        .copy(this.desiredPos)
+        .addScaledVector(this.forward, 25)
+        .addScaledVector(this.up, -1.6);
       return;
     }
 
@@ -90,8 +95,15 @@ export class CameraController {
     const dist = spec.cameraDistance * distScale * this.distanceMultiplier + Math.min(speedKmh / 180, 1.1);
     const height = spec.cameraHeight * (this.mode === 'close' ? 0.82 : 1.0);
 
-    // Keep camera horizon-level behind the vehicle's forward heading
+    // Blend heading with velocity vector when moving fast for silky-smooth drift camera tracking
     const flatForward = new THREE.Vector3(this.forward.x, this.forward.y * 0.35, this.forward.z).normalize();
+    if (velocity && speedKmh > 25) {
+      const flatVel = new THREE.Vector3(velocity.x, 0, velocity.z);
+      if (flatVel.lengthSq() > 1 && flatVel.dot(flatForward) > 0) {
+        flatVel.normalize();
+        flatForward.lerp(flatVel, 0.32).normalize();
+      }
+    }
 
     this.desiredPos
       .copy(vehiclePos)

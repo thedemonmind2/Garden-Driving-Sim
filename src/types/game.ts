@@ -4,7 +4,7 @@ export type GameMode = 'free_drive' | 'practice' | 'time_trial' | 'vehicle_testi
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
-export type WeatherPreset = 'sunny' | 'golden_hour' | 'cloudy' | 'overcast';
+export type WeatherPreset = 'sunny' | 'golden_hour' | 'cloudy' | 'overcast' | 'night';
 
 export type TransmissionMode = 'auto' | 'manual';
 

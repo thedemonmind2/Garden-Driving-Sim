@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGaugeTexture } from './interiorHelper';
 
 export function buildF1CarModel(): THREE.Group {
   const root = new THREE.Group();
@@ -102,6 +103,40 @@ export function buildF1CarModel(): THREE.Group {
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.14), visorMat);
   visor.position.set(0, 0.63, -0.24);
   root.add(visor);
+
+  // F1 Carbon Cockpit Interior: Yoke Steering Wheel, Glowing OLED Telemetry & Rotary Dials
+  const f1Wheel = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.15, 0.03), carbonMat);
+  f1Wheel.position.set(0, 0.62, -0.38);
+  f1Wheel.rotation.x = -0.22;
+  root.add(f1Wheel);
+
+  const oledTex = createGaugeTexture('F1-26', '#28D7FF', 'f1_oled');
+  const oledScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.16, 0.08),
+    new THREE.MeshStandardMaterial({ map: oledTex, emissiveMap: oledTex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.15 })
+  );
+  oledScreen.position.set(0, 0.63, -0.362);
+  oledScreen.rotation.x = -0.22;
+  oledScreen.rotation.y = Math.PI; // Faces driver (+Z)
+  root.add(oledScreen);
+
+  const dialColors = [0x28d7ff, 0xff465a, 0xffd34e];
+  dialColors.forEach((col, i) => {
+    const dial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 0.015, 10),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.85 })
+    );
+    dial.rotation.x = Math.PI / 2 - 0.22;
+    dial.position.set(-0.045 + i * 0.045, 0.565, -0.365);
+    root.add(dial);
+  });
+
+  const ledCockpit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.012, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0x28d7ff, emissive: 0x28d7ff, emissiveIntensity: 1.0 })
+  );
+  ledCockpit.position.set(0, 0.54, -0.45);
+  root.add(ledCockpit);
 
   // Multi-element Front Wing
   const frontWingMain = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.045, 0.44), carbonMat);

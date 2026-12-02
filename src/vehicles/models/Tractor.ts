@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGaugeTexture } from './interiorHelper';
 
 export function buildTractorModel(): THREE.Group {
   const root = new THREE.Group();
@@ -93,6 +94,36 @@ export function buildTractorModel(): THREE.Group {
   steerWheel.position.set(0, 1.72, 0.28);
   steerWheel.rotation.x = Math.PI / 2 + 0.45;
   root.add(steerWheel);
+
+  // Tractor Steel Dashboard Console + Illuminated Analog Panel + Hydraulic Control Levers
+  const dashBox = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.28, 0.24), ironMat);
+  dashBox.position.set(0, 1.52, 0.06);
+  root.add(dashBox);
+
+  const panelTex = createGaugeTexture('SWARAJ 855', '#28D7FF', 'tractor_panel');
+  const panelFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.18),
+    new THREE.MeshStandardMaterial({ map: panelTex, emissiveMap: panelTex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.18 })
+  );
+  panelFace.position.set(0, 1.56, 0.182);
+  panelFace.rotation.y = Math.PI;
+  root.add(panelFace);
+
+  // Hydraulic & Gear Control Levers on right operator console
+  const knobColors = [0xff465a, 0xffd34e, 0x111827];
+  knobColors.forEach((col, i) => {
+    const leverRod = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.28, 6), chromeMat);
+    leverRod.position.set(0.32, 1.38, 0.35 + i * 0.14);
+    leverRod.rotation.x = -0.25;
+    root.add(leverRod);
+
+    const knob = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 10, 8),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.35, metalness: 0.2 })
+    );
+    knob.position.set(0.32, 1.52, 0.32 + i * 0.14);
+    root.add(knob);
+  });
 
   // Rear 3-point hitch bar
   const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.12, 0.24), ironMat);

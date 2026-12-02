@@ -158,6 +158,7 @@ export class Menus {
                 <button data-w="golden_hour" class="active">SUNSET</button>
                 <button data-w="cloudy">CLOUDY</button>
                 <button data-w="overcast">OVERCAST</button>
+                <button data-w="night">NIGHT</button>
               </div>
             </div>
             <div class="setting-row">

@@ -335,7 +335,9 @@ export class HUD {
     this.offTrackBannerEl.classList.toggle('hidden', lap.lapValid);
 
     this.drawMinimap(playerPos);
-    this.drawTrace(telemetry);
+    if (window.innerWidth > 920) {
+      this.drawTrace(telemetry);
+    }
   }
 
   private drawTrace(t: VehicleTelemetry): void {

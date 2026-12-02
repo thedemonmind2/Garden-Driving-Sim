@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createGaugeTexture } from './interiorHelper';
 
 export function buildBulletMotorcycleModel(): THREE.Group {
   const root = new THREE.Group();
@@ -78,11 +79,53 @@ export function buildBulletMotorcycleModel(): THREE.Group {
     root.add(shock);
   }
 
-  // Wide handlebars + round chrome headlight
+  // Wide handlebars + illuminated twin-pod chrome gauges + levers + mirrors
   const handlebar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.72, 8), chromeMat);
   handlebar.rotation.z = Math.PI / 2;
   handlebar.position.set(0, 1.0, -0.5);
   root.add(handlebar);
+
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.9 });
+  const mirrorGlassMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.04, metalness: 0.98 });
+  for (const side of [-1, 1]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10), gripMat);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(side * 0.31, 1.0, -0.5);
+    root.add(grip);
+
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.014, 0.02), chromeMat);
+    lever.position.set(side * 0.24, 0.99, -0.54);
+    root.add(lever);
+
+    // Chrome round mirrors
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 6), chromeMat);
+    stalk.position.set(side * 0.24, 1.08, -0.5);
+    root.add(stalk);
+
+    const mirrorPod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.02, 14), chromeMat);
+    mirrorPod.rotation.x = Math.PI / 2;
+    mirrorPod.position.set(side * 0.27, 1.15, -0.5);
+    root.add(mirrorPod);
+
+    const mirrorGlass = new THREE.Mesh(new THREE.CircleGeometry(0.048, 14), mirrorGlassMat);
+    mirrorGlass.position.set(side * 0.27, 1.15, -0.488);
+    root.add(mirrorGlass);
+  }
+
+  // Illuminated Chrome Speedometer Pod
+  const podTex = createGaugeTexture('BULLET 350', '#FFD34E', 'bike_pod');
+  const podHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.05, 16), chromeMat);
+  podHousing.rotation.x = Math.PI / 2 - 0.55;
+  podHousing.position.set(0, 1.04, -0.54);
+  root.add(podHousing);
+
+  const podFace = new THREE.Mesh(
+    new THREE.CircleGeometry(0.056, 16),
+    new THREE.MeshStandardMaterial({ map: podTex, emissiveMap: podTex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.15 })
+  );
+  podFace.rotation.x = -0.55;
+  podFace.position.set(0, 1.055, -0.518);
+  root.add(podFace);
 
   const headlight = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.12, 14), chromeMat);
   headlight.rotation.x = Math.PI / 2;

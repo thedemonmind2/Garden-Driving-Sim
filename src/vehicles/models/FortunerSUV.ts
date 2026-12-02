@@ -1,10 +1,17 @@
 import * as THREE from 'three';
+import { createGaugeTexture } from './interiorHelper';
 
 export function buildFortunerSUVModel(): THREE.Group {
   const root = new THREE.Group();
 
   const paintMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.22, metalness: 0.68 });
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x070b14, roughness: 0.06, metalness: 0.94 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x070b14,
+    roughness: 0.06,
+    metalness: 0.9,
+    transparent: true,
+    opacity: 0.36
+  });
   const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.04, metalness: 0.98 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.72 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.14, metalness: 0.94 });
@@ -108,6 +115,69 @@ export function buildFortunerSUVModel(): THREE.Group {
   const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.1, 0.28), paintMat);
   spoiler.position.set(0, 1.76, 2.08);
   root.add(spoiler);
+
+  // Premium Fortuner SUV Interior (Leather Seats, Metallic Trim, Optitron Cluster, Floating Screen, Warm Ambient LED)
+  const suvDashMat = new THREE.MeshStandardMaterial({ color: 0x161b24, roughness: 0.32, metalness: 0.25 });
+  const pianoMat = new THREE.MeshStandardMaterial({ color: 0x080b10, roughness: 0.08, metalness: 0.8 });
+  const leatherMat = new THREE.MeshStandardMaterial({ color: 0x6b442a, roughness: 0.55, metalness: 0.08 });
+
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.28, 0.48), suvDashMat);
+  dash.position.set(0, 1.15, -0.78);
+  root.add(dash);
+
+  const silverTrim = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.035, 0.03), chromeMat);
+  silverTrim.position.set(0, 1.18, -0.53);
+  root.add(silverTrim);
+
+  // Warm amber/gold ambient LED strip
+  const ambientLed = new THREE.Mesh(
+    new THREE.BoxGeometry(1.36, 0.015, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0xff9d35, emissive: 0xff9d35, emissiveIntensity: 0.9 })
+  );
+  ambientLed.position.set(0, 1.14, -0.535);
+  root.add(ambientLed);
+
+  // Optitron Illuminated Cluster (RHD x=0.42)
+  const clusterTex = createGaugeTexture('FORTUNER 4x4', '#3478F6', 'car_cluster');
+  const cluster = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.32, 0.14),
+    new THREE.MeshStandardMaterial({ map: clusterTex, emissiveMap: clusterTex, emissive: 0xffffff, emissiveIntensity: 0.95, roughness: 0.1 })
+  );
+  cluster.position.set(0.42, 1.28, -0.54);
+  cluster.rotation.y = Math.PI;
+  root.add(cluster);
+
+  // Floating 9-inch SUV Infotainment Screen
+  const infoBezel = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.04), pianoMat);
+  infoBezel.position.set(0, 1.32, -0.56);
+  root.add(infoBezel);
+
+  const infoTex = createGaugeTexture('TOYOTA 4WD', '#28D7FF', 'infotainment');
+  const infoScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.3, 0.16),
+    new THREE.MeshStandardMaterial({ map: infoTex, emissiveMap: infoTex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.08 })
+  );
+  infoScreen.position.set(0, 1.32, -0.538);
+  infoScreen.rotation.y = Math.PI;
+  root.add(infoScreen);
+
+  // 4-Spoke SUV Steering Wheel (RHD x=0.42)
+  const steerRim = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 10, 22), pianoMat);
+  steerRim.position.set(0.42, 1.26, -0.36);
+  steerRim.rotation.x = -0.35;
+  root.add(steerRim);
+
+  // Center Console + Leather Front Seats
+  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 1.05), pianoMat);
+  consoleBox.position.set(0, 0.92, -0.15);
+  root.add(consoleBox);
+
+  for (const sx of [-0.42, 0.42]) {
+    const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.58, 0.14), leatherMat);
+    seatBack.position.set(sx, 1.24, 0.22);
+    seatBack.rotation.x = 0.14;
+    root.add(seatBack);
+  }
 
   return root;
 }

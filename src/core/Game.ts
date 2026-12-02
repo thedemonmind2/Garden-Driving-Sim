@@ -35,7 +35,7 @@ export class Game {
   public currentVehicleId: VehicleId = 'f1';
   public currentMode: GameMode = 'free_drive';
   public settings: GameSettings = {
-    graphics: this.isMobileDevice ? 'medium' : 'high',
+    graphics: this.isMobileDevice ? 'low' : 'high',
     weather: 'golden_hour',
     transmission: 'auto',
     assists: { abs: true, tc: true, esc: true, steeringAssist: true },
@@ -64,10 +64,14 @@ export class Game {
   private menuOrbitAngle = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !this.isMobileDevice,
+      powerPreference: 'high-performance'
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 1.15 : 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.isMobileDevice;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -224,8 +228,8 @@ export class Game {
   private applySettings(): void {
     this.environment.setGraphicsQuality(this.settings.graphics, this.camera);
     this.environment.setWeather(this.settings.weather);
-    const maxPr = this.isMobileDevice ? 1.5 : 2;
-    const pr = this.settings.graphics === 'low' ? 1 : Math.min(window.devicePixelRatio, maxPr);
+    const maxPr = this.isMobileDevice ? 1.15 : 2;
+    const pr = this.settings.graphics === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, maxPr);
     this.renderer.setPixelRatio(pr);
     this.composer?.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = this.settings.graphics !== 'low';
@@ -411,15 +415,20 @@ export class Game {
       }
 
       this.updateLapTiming(pos, dt);
+      const lv = this.vehiclePhysics.body.linvel();
       this.cameraController.update(
         this.camera,
         pos,
         quat,
         this.vehiclePhysics.telemetry.speedKmh,
         this.vehiclePhysics.spec,
-        dt
+        dt,
+        new THREE.Vector3(lv.x, lv.y, lv.z)
       );
       this.environment.updateSunTarget(pos);
+      if (!this.isMobileDevice || this.settings.graphics !== 'low') {
+        this.environment.updateAnimations(now / 1000);
+      }
       this.hud.update(this.vehiclePhysics.spec, this.vehiclePhysics.telemetry, this.lapState, pos);
       this.audio.update(this.vehiclePhysics.spec, this.vehiclePhysics.telemetry, true);
     } else {
