@@ -4,6 +4,17 @@ export type GameMode = 'free_drive' | 'practice' | 'time_trial' | 'vehicle_testi
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
+export type WeatherPreset = 'sunny' | 'golden_hour' | 'cloudy' | 'overcast';
+
+export type TransmissionMode = 'auto' | 'manual';
+
+export interface DriverAssists {
+  abs: boolean;
+  tc: boolean;
+  esc: boolean;
+  steeringAssist: boolean;
+}
+
 export type CameraMode = 'chase' | 'close' | 'cockpit';
 
 export interface WheelSpec {
@@ -73,6 +84,10 @@ export interface VehicleTelemetry {
   isDrifting: boolean;
   absActive: boolean;
   tcActive: boolean;
+  escActive: boolean;
+  transmissionMode: TransmissionMode;
+  tyreTemp: number;
+  tyreLife: number;
 }
 
 export interface LapState {
@@ -86,8 +101,23 @@ export interface LapState {
   passedCheckpoints: number;
 }
 
+export interface NetworkVehicleState {
+  id: string;
+  vehicleId: VehicleId;
+  pos: [number, number, number];
+  quat: [number, number, number, number];
+  linvel: [number, number, number];
+  angvel: [number, number, number];
+  steer: number;
+  wheelSpin: number;
+}
+
 export interface GameSettings {
   graphics: GraphicsQuality;
+  weather: WeatherPreset;
+  transmission: TransmissionMode;
+  assists: DriverAssists;
+  bloom: boolean;
   muted: boolean;
   masterVolume: number;
   showTouchControls: boolean;

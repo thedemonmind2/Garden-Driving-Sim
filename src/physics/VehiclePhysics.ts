@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { VehicleSpec, VehicleTelemetry } from '../types/game';
+import { DriverAssists, NetworkVehicleState, TransmissionMode, VehicleSpec, VehicleTelemetry } from '../types/game';
 
 export interface WheelRuntimeState {
   compression: number;
@@ -8,6 +8,10 @@ export interface WheelRuntimeState {
   grounded: boolean;
   steerAngle: number;
   spinAngle: number;
+  angularVelocity: number; // rad/s
+  slipRatio: number;
+  slipAngle: number;
+  normalLoad: number;
   worldPos: THREE.Vector3;
   contactPoint: THREE.Vector3;
   skidIntensity: number;
@@ -33,7 +37,17 @@ export class VehiclePhysics {
   private prevSpeedMs = 0;
   private fuel = 100;
   private damage = 0;
+  private tyreTemp = 45;
+  private tyreLife = 100;
   private spawnGraceTimer = 0.5;
+
+  public assists: DriverAssists = { abs: true, tc: true, esc: true, steeringAssist: true };
+  public transmissionMode: TransmissionMode = 'auto';
+
+  public readonly prevPos = new THREE.Vector3();
+  public readonly prevQuat = new THREE.Quaternion();
+  public readonly currPos = new THREE.Vector3();
+  public readonly currQuat = new THREE.Quaternion();
 
   // Reusable math objects (zero GC in hot loop)
   private readonly tmpPos = new THREE.Vector3();
@@ -70,10 +84,48 @@ export class VehiclePhysics {
       leanAngle: 0,
       isDrifting: false,
       absActive: false,
-      tcActive: false
+      tcActive: false,
+      escActive: false,
+      transmissionMode: 'auto',
+      tyreTemp: 45,
+      tyreLife: 100
     };
 
     this.createBody(spawnPos, spawnQuat);
+    this.syncCurrentTransform();
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
+  }
+
+  public capturePrevTransform(): void {
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
+  }
+
+  public syncCurrentTransform(): void {
+    const t = this.body.translation();
+    const r = this.body.rotation();
+    this.currPos.set(t.x, t.y, t.z);
+    this.currQuat.set(r.x, r.y, r.z, r.w);
+  }
+
+  public getInterpolatedTransform(alpha: number, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
+    outPos.lerpVectors(this.prevPos, this.currPos, alpha);
+    outQuat.slerpQuaternions(this.prevQuat, this.currQuat, alpha);
+  }
+
+  public shiftUp(): void {
+    if (this.transmissionMode !== 'manual') return;
+    if (this.currentGear < this.spec.gears) {
+      this.currentGear++;
+    }
+  }
+
+  public shiftDown(): void {
+    if (this.transmissionMode !== 'manual') return;
+    if (this.currentGear > -1) {
+      this.currentGear--;
+    }
   }
 
   private createBody(spawnPos: THREE.Vector3, spawnQuat: THREE.Quaternion): void {
@@ -102,6 +154,10 @@ export class VehiclePhysics {
       grounded: false,
       steerAngle: 0,
       spinAngle: 0,
+      angularVelocity: 0,
+      slipRatio: 0,
+      slipAngle: 0,
+      normalLoad: 0,
       worldPos: new THREE.Vector3(w.offsetX, w.offsetY, w.offsetZ),
       contactPoint: new THREE.Vector3(),
       skidIntensity: 0
@@ -128,13 +184,22 @@ export class VehiclePhysics {
     this.prevSpeedMs = 0;
     this.fuel = 100;
     this.damage = 0;
+    this.tyreTemp = 45;
+    this.tyreLife = 100;
     this.spawnGraceTimer = 0.5;
+    this.syncCurrentTransform();
+    this.prevPos.copy(this.currPos);
+    this.prevQuat.copy(this.currQuat);
     for (const w of this.wheelStates) {
       w.compression = 0;
       w.prevCompression = 0;
       w.grounded = false;
       w.steerAngle = 0;
       w.spinAngle = 0;
+      w.angularVelocity = 0;
+      w.slipRatio = 0;
+      w.slipAngle = 0;
+      w.normalLoad = 0;
       w.skidIntensity = 0;
     }
     this.telemetry.speedKmh = 0;
@@ -191,8 +256,8 @@ export class VehiclePhysics {
     }
     this.prevSpeedMs = speedMs;
 
-    // Speed-sensitive steering (more stable at high speeds)
-    const speedFactor = THREE.MathUtils.clamp(speedKmh / 140, 0, 0.65);
+    // Speed-sensitive steering (stronger stabilization when Steering Assist is enabled)
+    const speedFactor = this.assists.steeringAssist ? THREE.MathUtils.clamp(speedKmh / 140, 0, 0.65) : 0.15;
     const targetSteer = input.steer * this.spec.maxSteerAngle * this.spec.steerSensitivity * (1 - speedFactor * 0.55);
     const steerDelta = this.spec.steerSpeed * safeDt;
     if (this.currentSteer < targetSteer) {
@@ -227,22 +292,24 @@ export class VehiclePhysics {
       this.fuel = Math.max(0, this.fuel - input.throttle * 0.035 * safeDt);
     }
 
-    // Automatic transmission & RPM calculation
+    // Transmission (Automatic or Manual) & RPM calculation
     this.gearShiftCooldown = Math.max(0, this.gearShiftCooldown - safeDt);
     const maxSpeedMs = this.spec.maxSpeedKmh / 3.6;
     const speedRatio = THREE.MathUtils.clamp(Math.abs(forwardSpeed) / maxSpeedMs, 0, 1.05);
 
-    if (forwardSpeed < -0.8 && input.brake > 0.1) {
-      this.currentGear = -1; // Reverse
-    } else if (this.currentGear <= 0 && forwardSpeed >= -0.4) {
-      this.currentGear = 1;
-    }
+    if (this.transmissionMode === 'auto') {
+      if (forwardSpeed < -0.8 && input.brake > 0.1) {
+        this.currentGear = -1; // Reverse
+      } else if (this.currentGear <= 0 && forwardSpeed >= -0.4) {
+        this.currentGear = 1;
+      }
 
-    if (this.currentGear > 0 && this.gearShiftCooldown <= 0) {
-      const targetGear = Math.min(this.spec.gears, Math.max(1, Math.ceil(speedRatio * this.spec.gears)));
-      if (targetGear !== this.currentGear) {
-        this.currentGear = targetGear;
-        this.gearShiftCooldown = 0.22;
+      if (this.currentGear > 0 && this.gearShiftCooldown <= 0) {
+        const targetGear = Math.min(this.spec.gears, Math.max(1, Math.ceil(speedRatio * this.spec.gears)));
+        if (targetGear !== this.currentGear) {
+          this.currentGear = targetGear;
+          this.gearShiftCooldown = 0.22;
+        }
       }
     }
 
@@ -310,6 +377,7 @@ export class VehiclePhysics {
         const springForce = compression * 2.0 * wheelLoad;
         const damperForce = suspVel * cCrit * 0.92;
         const suspForceMag = THREE.MathUtils.clamp(springForce - damperForce, 0, wheelLoad * 2.5);
+        wState.normalLoad = suspForceMag;
 
         // Apply upward suspension force at wheel contact point
         this.tmpForce.copy(this.tmpUp).multiplyScalar(suspForceMag);
@@ -328,32 +396,67 @@ export class VehiclePhysics {
         const latSpeed = vx * this.tmpWheelRight.x + vy * this.tmpWheelRight.y + vz * this.tmpWheelRight.z;
         const longSpeed = vx * this.tmpWheelForward.x + vy * this.tmpWheelForward.y + vz * this.tmpWheelForward.z;
 
-        // Lateral grip force (reduced on rear when handbrake is active)
+        // Slip angle & Pacejka-style non-linear lateral tire model
+        const slipAngle = Math.atan2(latSpeed, Math.max(Math.abs(longSpeed), 1.2));
+        wState.slipAngle = slipAngle;
+
         let grip = this.spec.lateralGrip;
         if (input.handbrake && !wSpec.isFront) {
           grip *= 0.28;
         }
-        // Downforce boosts grip at high speed; clamp lateral force to prevent single-step Euler overshoot
         const downforceBoost = 1 + (this.spec.downforceCoeff * speedMs * speedMs) / (this.spec.mass * 9.81 * 2.5);
-        const rawLatForce = -latSpeed * grip * downforceBoost * (this.spec.mass / this.spec.wheels.length) * 5.2;
-        const maxLatForce = ((this.spec.mass / this.spec.wheels.length) * Math.abs(latSpeed)) / safeDt;
-        const latForceMag = THREE.MathUtils.clamp(rawLatForce, -maxLatForce, maxLatForce);
+        const normSlip = THREE.MathUtils.clamp(slipAngle / 0.22, -3.5, 3.5);
+        // Pacejka-inspired curve: peaks around ~12 deg slip, gently saturates when drifting
+        const pacejkaLat = Math.sin(1.45 * Math.atan(1.35 * normSlip));
+        const maxGripForce = Math.max(wheelLoad, suspForceMag) * grip * downforceBoost * 1.45;
+        const rawLatForce = -pacejkaLat * maxGripForce;
+        const maxZeroOvershoot = (mWheel * Math.abs(latSpeed)) / safeDt;
+        let latForceMag = THREE.MathUtils.clamp(rawLatForce, -maxZeroOvershoot, maxZeroOvershoot);
 
-        // Longitudinal drive / brake force
+        // Engine torque curve (RPM-dependent) + longitudinal drive / brake force
+        const rpmNorm = THREE.MathUtils.clamp(
+          (this.telemetry.rpm - this.spec.idleRpm) / Math.max(1, this.spec.maxRpm - this.spec.idleRpm),
+          0,
+          1
+        );
+        const torqueCurve = 0.78 + 0.34 * Math.sin(rpmNorm * Math.PI * 0.85);
+
         let longForceMag = 0;
-        if (wSpec.isDriven && input.throttle > 0 && hasFuel) {
-          if (forwardSpeed < maxSpeedMs) {
-            const speedTapering = 1 - Math.pow(THREE.MathUtils.clamp(forwardSpeed / maxSpeedMs, 0, 1), 2.2);
-            longForceMag += (this.spec.engineForce / drivenCount) * input.throttle * speedTapering * damageFactor;
+        let tcIntervened = false;
+        let absIntervened = false;
+
+        if (wSpec.isDriven && input.throttle > 0 && hasFuel && this.currentGear !== 0) {
+          if (this.currentGear === -1 && forwardSpeed > -12) {
+            longForceMag -= (this.spec.reverseForce / drivenCount) * input.throttle;
+          } else if (this.currentGear > 0 && forwardSpeed < maxSpeedMs) {
+            const gearMaxRatio = this.transmissionMode === 'manual' ? this.currentGear / this.spec.gears : 1.0;
+            const effectiveMaxMs = maxSpeedMs * Math.min(1.05, gearMaxRatio + 0.12);
+            if (forwardSpeed < effectiveMaxMs) {
+              const speedTapering = 1 - Math.pow(THREE.MathUtils.clamp(forwardSpeed / effectiveMaxMs, 0, 1), 2.2);
+              let tcCut = 1.0;
+              if (this.assists.tc && Math.abs(wState.slipRatio) > 0.24) {
+                tcCut = 0.45;
+                tcIntervened = true;
+              }
+              longForceMag += (this.spec.engineForce / drivenCount) * input.throttle * torqueCurve * speedTapering * damageFactor * tcCut;
+            }
           }
+        } else if (wSpec.isDriven && input.throttle === 0 && Math.abs(longSpeed) > 1.5 && this.currentGear !== 0) {
+          // Subtle engine braking on lift-off
+          longForceMag -= Math.sign(longSpeed) * (this.spec.mass * 0.45);
         }
 
         // Braking or reversing
         if (input.brake > 0) {
           if (forwardSpeed > 1.2) {
             const brakeSplit = wSpec.isFront ? 0.62 : 0.38;
-            longForceMag -= this.spec.brakeForce * brakeSplit * input.brake * (this.spec.wheels.length === 2 ? 0.5 : 0.5);
-          } else if (wSpec.isDriven && forwardSpeed > -12) {
+            let absScale = 1.0;
+            if (this.assists.abs && wState.slipRatio < -0.22) {
+              absScale = 0.68; // Pulsed modulation prevents wheel lockup
+              absIntervened = true;
+            }
+            longForceMag -= this.spec.brakeForce * brakeSplit * input.brake * 0.5 * absScale;
+          } else if (wSpec.isDriven && forwardSpeed > -12 && this.transmissionMode === 'auto') {
             longForceMag -= (this.spec.reverseForce / drivenCount) * input.brake;
           }
         }
@@ -366,6 +469,15 @@ export class VehiclePhysics {
         // Rolling resistance
         longForceMag -= longSpeed * this.spec.rollingResistance * this.spec.mass;
 
+        // Traction circle (combined longitudinal + lateral grip limit)
+        const combinedLimit = maxGripForce * 1.15;
+        const totalPlanar = Math.hypot(longForceMag, latForceMag);
+        if (totalPlanar > combinedLimit && totalPlanar > 1) {
+          const scale = combinedLimit / totalPlanar;
+          longForceMag *= scale;
+          latForceMag *= scale;
+        }
+
         // Combine & apply tire forces
         const fx = this.tmpWheelForward.x * longForceMag + this.tmpWheelRight.x * latForceMag;
         const fy = this.tmpWheelForward.y * longForceMag + this.tmpWheelRight.y * latForceMag;
@@ -377,16 +489,51 @@ export class VehiclePhysics {
           true
         );
 
-        wState.spinAngle += (longSpeed / wSpec.radius) * safeDt;
+        // Wheel angular velocity & longitudinal slip ratio
+        const targetOmega =
+          input.handbrake && !wSpec.isFront
+            ? 0
+            : (longSpeed / wSpec.radius) + (wSpec.isDriven && input.throttle > 0 ? input.throttle * 4.5 : 0);
+        wState.angularVelocity = THREE.MathUtils.lerp(wState.angularVelocity, targetOmega, Math.min(1, safeDt * 18));
+        wState.slipRatio = (wState.angularVelocity * wSpec.radius - longSpeed) / Math.max(Math.abs(longSpeed), 2.0);
+        wState.spinAngle += wState.angularVelocity * safeDt;
+
         const slip = Math.abs(latSpeed);
-        wState.skidIntensity = THREE.MathUtils.clamp((slip - 4.5) / 10, 0, 1);
+        wState.skidIntensity = THREE.MathUtils.clamp((slip - 4.0) / 9 + Math.max(0, Math.abs(wState.slipRatio) - 0.35), 0, 1);
         totalSkid += wState.skidIntensity;
       } else {
         wState.grounded = false;
         wState.prevCompression = 0;
         wState.compression = 0;
+        wState.normalLoad = 0;
+        wState.slipAngle = 0;
+        wState.slipRatio = 0;
+        wState.angularVelocity *= 0.98;
+        wState.spinAngle += wState.angularVelocity * safeDt;
         wState.skidIntensity = 0;
         wState.worldPos.copy(this.tmpWheelWorld).addScaledVector(this.tmpRayDir, this.spec.suspensionRestLength);
+      }
+    }
+
+    // Anti-Roll Bar (ARB) for 4-wheeled vehicles (reduces body roll in fast corners)
+    if (!this.spec.twoWheeler && this.wheelStates.length === 4) {
+      const arbStiffness = this.spec.mass * 1.35;
+      for (const [lIdx, rIdx] of [[0, 1], [2, 3]]) {
+        const wL = this.wheelStates[lIdx];
+        const wR = this.wheelStates[rIdx];
+        if (wL.grounded && wR.grounded) {
+          const antiRoll = (wL.compression - wR.compression) * arbStiffness;
+          this.body.addForceAtPoint(
+            { x: -this.tmpUp.x * antiRoll, y: -this.tmpUp.y * antiRoll, z: -this.tmpUp.z * antiRoll },
+            wL.contactPoint,
+            true
+          );
+          this.body.addForceAtPoint(
+            { x: this.tmpUp.x * antiRoll, y: this.tmpUp.y * antiRoll, z: this.tmpUp.z * antiRoll },
+            wR.contactPoint,
+            true
+          );
+        }
       }
     }
 
@@ -406,10 +553,29 @@ export class VehiclePhysics {
       );
     }
 
+    // Stability Control (ESC): counters excessive yaw spin when drifting at speed
+    let escIntervened = false;
+    const avgSkid = totalSkid / this.spec.wheels.length;
+    if (this.assists.esc && groundedCount >= 2 && speedMs > 8 && avgSkid > 0.28) {
+      escIntervened = true;
+      const yawDamp = -this.tmpAngVel.y * this.spec.mass * 0.85 * safeDt;
+      this.body.applyTorqueImpulse({ x: 0, y: yawDamp, z: 0 }, true);
+    }
+
+    // Tyre temperature & wear dynamics
+    const targetTyreTemp = 34 + Math.min(48, speedKmh * 0.14 + avgSkid * 35);
+    this.tyreTemp = THREE.MathUtils.lerp(this.tyreTemp, targetTyreTemp, Math.min(1, safeDt * 0.6));
+    if (avgSkid > 0.25 && speedMs > 4) {
+      this.tyreLife = Math.max(0, this.tyreLife - avgSkid * 0.08 * safeDt);
+    }
+
     // Update telemetry
     this.telemetry.speedKmh = Math.round(speedKmh);
     this.telemetry.rpm = THREE.MathUtils.lerp(this.telemetry.rpm, targetRpm, Math.min(1, safeDt * 12));
-    this.telemetry.gear = Math.abs(forwardSpeed) < 0.4 && input.throttle === 0 && input.brake === 0 ? 0 : this.currentGear;
+    this.telemetry.gear =
+      this.transmissionMode === 'auto' && Math.abs(forwardSpeed) < 0.4 && input.throttle === 0 && input.brake === 0
+        ? 0
+        : this.currentGear;
     this.telemetry.throttle = input.throttle;
     this.telemetry.brake = input.brake;
     this.telemetry.steer = this.currentSteer / this.spec.maxSteerAngle;
@@ -417,9 +583,13 @@ export class VehiclePhysics {
     this.telemetry.damage = this.damage;
     this.telemetry.groundedWheels = groundedCount;
     this.telemetry.leanAngle = this.currentLean;
-    this.telemetry.isDrifting = totalSkid / this.spec.wheels.length > 0.35;
-    this.telemetry.absActive = input.brake > 0.7 && speedKmh > 30;
-    this.telemetry.tcActive = input.throttle > 0.8 && this.telemetry.isDrifting;
+    this.telemetry.isDrifting = avgSkid > 0.32;
+    this.telemetry.absActive = this.assists.abs && input.brake > 0.5 && speedKmh > 25;
+    this.telemetry.tcActive = this.assists.tc && input.throttle > 0.6 && this.telemetry.isDrifting;
+    this.telemetry.escActive = escIntervened;
+    this.telemetry.transmissionMode = this.transmissionMode;
+    this.telemetry.tyreTemp = Math.round(this.tyreTemp);
+    this.telemetry.tyreLife = Math.round(this.tyreLife);
   }
 
   public enforceSafetyClamps(fallbackPos: THREE.Vector3, fallbackQuat: THREE.Quaternion): void {
@@ -472,5 +642,22 @@ export class VehiclePhysics {
 
     // Update displayed speed after clamp
     this.telemetry.speedKmh = Math.min(Math.round(Math.hypot(vx, vy, vz) * 3.6), Math.round(this.spec.maxSpeedKmh * 1.15));
+  }
+
+  public getNetworkState(playerId: string): NetworkVehicleState {
+    const t = this.body.translation();
+    const r = this.body.rotation();
+    const lv = this.body.linvel();
+    const av = this.body.angvel();
+    return {
+      id: playerId,
+      vehicleId: this.spec.id,
+      pos: [Number(t.x.toFixed(3)), Number(t.y.toFixed(3)), Number(t.z.toFixed(3))],
+      quat: [Number(r.x.toFixed(4)), Number(r.y.toFixed(4)), Number(r.z.toFixed(4)), Number(r.w.toFixed(4))],
+      linvel: [Number(lv.x.toFixed(2)), Number(lv.y.toFixed(2)), Number(lv.z.toFixed(2))],
+      angvel: [Number(av.x.toFixed(2)), Number(av.y.toFixed(2)), Number(av.z.toFixed(2))],
+      steer: Number(this.currentSteer.toFixed(3)),
+      wheelSpin: Number((this.wheelStates[0]?.spinAngle ?? 0).toFixed(2))
+    };
   }
 }

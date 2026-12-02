@@ -15,9 +15,26 @@ export function buildTractorModel(): THREE.Group {
   chassis.castShadow = true;
   root.add(chassis);
 
-  // Iconic Swaraj-style engine hood (-Z front)
-  const hood = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.62, 1.52), blueMat);
-  hood.position.set(0, 1.16, -0.66);
+  // Sculpted Swaraj-style engine hood (-Z front) with beveled nose
+  const hoodShape = new THREE.Shape();
+  hoodShape.moveTo(-0.76, 0.0);
+  hoodShape.lineTo(0.76, 0.0);
+  hoodShape.lineTo(0.76, 0.56);
+  hoodShape.lineTo(-0.56, 0.6);
+  hoodShape.quadraticCurveTo(-0.76, 0.58, -0.78, 0.36);
+  hoodShape.closePath();
+
+  const hoodGeo = new THREE.ExtrudeGeometry(hoodShape, {
+    depth: 0.72,
+    bevelEnabled: true,
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2
+  });
+  hoodGeo.translate(0, 0, -0.36);
+  hoodGeo.rotateY(-Math.PI / 2);
+  const hood = new THREE.Mesh(hoodGeo, blueMat);
+  hood.position.set(0, 0.86, -0.66);
   hood.castShadow = true;
   root.add(hood);
 

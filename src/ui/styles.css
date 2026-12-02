@@ -1,13 +1,16 @@
 :root {
-  --bg-dark: rgba(9, 13, 22, 0.82);
-  --bg-panel: rgba(12, 18, 30, 0.88);
-  --border-cyan: rgba(0, 229, 255, 0.35);
-  --cyan: #00e5ff;
-  --cyan-dim: #0097a7;
-  --red: #ff2a4b;
-  --amber: #ffb300;
-  --green: #00e676;
-  --text-main: #f1f5f9;
+  --bg-dark: rgba(16, 25, 39, 0.86);
+  --bg-panel: rgba(16, 25, 39, 0.92);
+  --border-cyan: rgba(40, 215, 255, 0.36);
+  --cyan: #28D7FF;
+  --cyan-dim: #3478F6;
+  --blue: #3478F6;
+  --orange: #FF9D35;
+  --red: #FF465A;
+  --amber: #FFD34E;
+  --green: #32D69A;
+  --purple: #A875FF;
+  --text-main: #F4F7FB;
   --text-muted: #94a3b8;
 }
 

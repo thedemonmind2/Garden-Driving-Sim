@@ -27,7 +27,10 @@ export class HUD {
   private offTrackBannerEl!: HTMLElement;
   private absBadgeEl!: HTMLElement;
   private tcBadgeEl!: HTMLElement;
+  private escBadgeEl!: HTMLElement;
   private driftBadgeEl!: HTMLElement;
+  private tyreInfoEl!: HTMLElement;
+  private transBadgeEl!: HTMLElement;
   private minimapCtx!: CanvasRenderingContext2D;
   private traceCtx!: CanvasRenderingContext2D;
   private minimapBounds = { minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
@@ -169,9 +172,14 @@ export class HUD {
               <div class="status-badges">
                 <span class="s-badge" id="hud-abs">ABS</span>
                 <span class="s-badge" id="hud-tc">TC</span>
+                <span class="s-badge" id="hud-esc">ESC</span>
                 <span class="s-badge warn" id="hud-drift">DRIFT</span>
               </div>
               <span class="rpm-label" id="hud-rpm-text">0 RPM</span>
+            </div>
+            <div class="lc-best-mini">
+              <span id="hud-tyre-info">TYRE 45°C · 100%</span>
+              <strong id="hud-trans-mode">AUTO</strong>
             </div>
           </div>
         </div>
@@ -211,7 +219,10 @@ export class HUD {
     this.offTrackBannerEl = this.container.querySelector('#hud-offtrack-banner')!;
     this.absBadgeEl = this.container.querySelector('#hud-abs')!;
     this.tcBadgeEl = this.container.querySelector('#hud-tc')!;
+    this.escBadgeEl = this.container.querySelector('#hud-esc')!;
     this.driftBadgeEl = this.container.querySelector('#hud-drift')!;
+    this.tyreInfoEl = this.container.querySelector('#hud-tyre-info')!;
+    this.transBadgeEl = this.container.querySelector('#hud-trans-mode')!;
     this.touchControlsEl = this.container.querySelector('#touch-controls')!;
     this.testingSwitcherEl = this.container.querySelector('#hud-testing-switcher')!;
 
@@ -304,7 +315,10 @@ export class HUD {
 
     this.absBadgeEl.classList.toggle('active', telemetry.absActive);
     this.tcBadgeEl.classList.toggle('active', telemetry.tcActive);
+    this.escBadgeEl.classList.toggle('active', telemetry.escActive);
     this.driftBadgeEl.classList.toggle('active', telemetry.isDrifting);
+    this.tyreInfoEl.textContent = `TYRE ${telemetry.tyreTemp}°C · ${telemetry.tyreLife}%`;
+    this.transBadgeEl.textContent = telemetry.transmissionMode === 'manual' ? 'MAN' : 'AUTO';
 
     this.lapNumEl.textContent = String(lap.lapNumber);
     this.curLapEl.textContent = this.formatTime(lap.currentLapMs);

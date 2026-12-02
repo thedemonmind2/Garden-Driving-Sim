@@ -30,16 +30,32 @@ export function buildBulletMotorcycleModel(): THREE.Group {
   exhaust.castShadow = true;
   root.add(exhaust);
 
-  // Iconic teardrop fuel tank with gold pinstripe
-  const tank = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.54), tankMat);
-  tank.position.set(0, 0.82, -0.22);
-  tank.rotation.x = 0.12;
+  // Sculpted teardrop fuel tank with bevels & gold pinstripe
+  const tankShape = new THREE.Shape();
+  tankShape.moveTo(-0.28, 0.0);
+  tankShape.quadraticCurveTo(-0.26, 0.22, 0.0, 0.24);
+  tankShape.quadraticCurveTo(0.24, 0.22, 0.28, 0.04);
+  tankShape.lineTo(0.24, -0.02);
+  tankShape.lineTo(-0.24, -0.02);
+  tankShape.closePath();
+
+  const tankGeo = new THREE.ExtrudeGeometry(tankShape, {
+    depth: 0.26,
+    bevelEnabled: true,
+    bevelThickness: 0.05,
+    bevelSize: 0.04,
+    bevelSegments: 2
+  });
+  tankGeo.translate(0, 0, -0.13);
+  tankGeo.rotateY(-Math.PI / 2);
+  const tank = new THREE.Mesh(tankGeo, tankMat);
+  tank.position.set(0, 0.72, -0.22);
   tank.castShadow = true;
   root.add(tank);
 
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.035, 0.46), goldMat);
-  stripe.position.set(0, 0.82, -0.22);
-  stripe.rotation.x = 0.12;
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.028, 0.46), goldMat);
+  stripe.position.set(0, 0.83, -0.22);
+  stripe.rotation.x = 0.08;
   root.add(stripe);
 
   // Ribbed leather saddle seat

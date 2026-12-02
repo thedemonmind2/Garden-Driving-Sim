@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { VEHICLE_LIST, VEHICLE_SPECS } from '../config/vehicles';
-import { GameMode, GameSettings, GraphicsQuality, VehicleId } from '../types/game';
+import { GameMode, GameSettings, GraphicsQuality, TransmissionMode, VehicleId, WeatherPreset } from '../types/game';
 import { VehicleFactory } from '../vehicles/VehicleFactory';
 
-export type MenuScreen = 'loading' | 'main' | 'garage' | 'modes' | 'settings' | 'about' | 'pause' | 'none';
+export type MenuScreen = 'loading' | 'main' | 'garage' | 'modes' | 'multiplayer' | 'settings' | 'about' | 'pause' | 'none';
 
 export class Menus {
   public readonly container: HTMLDivElement;
@@ -56,6 +56,7 @@ export class Menus {
             <button class="menu-btn primary" id="btn-play">PLAY</button>
             <button class="menu-btn" id="btn-garage">VEHICLE SELECTION</button>
             <button class="menu-btn" id="btn-modes">GAME MODES</button>
+            <button class="menu-btn" id="btn-mp">MULTIPLAYER LOBBY</button>
             <button class="menu-btn" id="btn-settings">SETTINGS</button>
             <button class="menu-btn" id="btn-about">ABOUT</button>
           </nav>
@@ -151,8 +152,68 @@ export class Menus {
               <button class="menu-btn small" id="set-touch">OFF</button>
             </div>
             <div class="setting-row">
+              <label>WEATHER &amp; TIME</label>
+              <div class="seg-group" id="set-weather">
+                <button data-w="sunny">SUNNY</button>
+                <button data-w="golden_hour" class="active">SUNSET</button>
+                <button data-w="cloudy">CLOUDY</button>
+                <button data-w="overcast">OVERCAST</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label>TRANSMISSION</label>
+              <div class="seg-group" id="set-trans">
+                <button data-t="auto" class="active">AUTO</button>
+                <button data-t="manual">MANUAL (E/Q)</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label>DRIVER ASSISTS</label>
+              <div class="seg-group" id="set-assists">
+                <button data-a="abs" class="active">ABS</button>
+                <button data-a="tc" class="active">TC</button>
+                <button data-a="esc" class="active">ESC</button>
+                <button data-a="steeringAssist" class="active">STEER</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <label>BLOOM EFFECT (HIGH ONLY)</label>
+              <button class="menu-btn small" id="set-bloom">ON</button>
+            </div>
+            <div class="setting-row">
               <label>REAR-VIEW MIRROR (LOW-RES)</label>
               <button class="menu-btn small" id="set-mirror">OFF</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MULTIPLAYER LOBBY -->
+      <div class="screen modal-screen hidden" id="scr-mp">
+        <div class="modal-card">
+          <div class="modal-header">
+            <h2>MULTIPLAYER LOBBY</h2>
+            <button class="menu-btn small" id="btn-mp-back">BACK</button>
+          </div>
+          <div class="settings-list">
+            <div class="setting-row">
+              <label>CONNECTION STATUS</label>
+              <span class="lap-validity valid" id="mp-status">LOCAL · STATIC READY</span>
+            </div>
+            <div class="setting-row">
+              <label>ROOM CODE</label>
+              <input type="text" id="mp-room-input" value="APEX-01" maxlength="10" style="padding:7px 10px;border-radius:6px;border:1px solid var(--border-cyan);background:rgba(0,0,0,0.35);color:#fff;font-family:Orbitron,sans-serif;width:140px;" />
+            </div>
+            <div class="setting-row">
+              <button class="menu-btn primary small" id="btn-mp-create">CREATE ROOM</button>
+              <button class="menu-btn small" id="btn-mp-join">JOIN ROOM</button>
+              <button class="menu-btn accent small" id="btn-mp-launch">ENTER TRACK</button>
+            </div>
+            <div class="setting-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+              <label>CONNECTED DRIVERS (MAX 8)</label>
+              <div id="mp-player-list" style="width:100%;padding:10px;border-radius:8px;background:rgba(255,255,255,0.04);font-size:0.85rem;color:var(--text-main);">
+                • You (Host) — Ready
+              </div>
             </div>
           </div>
         </div>
@@ -208,12 +269,27 @@ export class Menus {
     });
     this.container.querySelector('#btn-garage')!.addEventListener('click', () => this.showScreen('garage'));
     this.container.querySelector('#btn-modes')!.addEventListener('click', () => this.showScreen('modes'));
+    this.container.querySelector('#btn-mp')!.addEventListener('click', () => this.showScreen('multiplayer'));
     this.container.querySelector('#btn-settings')!.addEventListener('click', () => this.showScreen('settings'));
     this.container.querySelector('#btn-about')!.addEventListener('click', () => this.showScreen('about'));
 
     this.container.querySelector('#btn-garage-back')!.addEventListener('click', () => this.showScreen('main'));
     this.container.querySelector('#btn-modes-back')!.addEventListener('click', () => this.showScreen('main'));
+    this.container.querySelector('#btn-mp-back')!.addEventListener('click', () => this.showScreen('main'));
     this.container.querySelector('#btn-settings-back')!.addEventListener('click', () => this.showScreen('main'));
+
+    this.container.querySelector('#btn-mp-create')!.addEventListener('click', () => {
+      const code = `APEX-${Math.floor(10 + Math.random() * 89)}`;
+      (this.container.querySelector('#mp-room-input') as HTMLInputElement).value = code;
+      this.container.querySelector('#mp-status')!.textContent = `ROOM ${code} CREATED`;
+    });
+    this.container.querySelector('#btn-mp-join')!.addEventListener('click', () => {
+      const code = (this.container.querySelector('#mp-room-input') as HTMLInputElement).value.trim() || 'APEX-01';
+      this.container.querySelector('#mp-status')!.textContent = `SYNCED TO ${code}`;
+    });
+    this.container.querySelector('#btn-mp-launch')!.addEventListener('click', () => {
+      this.onPlay?.(this.selectedVehicleId, this.selectedMode);
+    });
     this.container.querySelector('#btn-about-back')!.addEventListener('click', () => this.showScreen('main'));
 
     this.container.querySelector('#btn-select-vehicle')!.addEventListener('click', () => {
@@ -259,10 +335,41 @@ export class Menus {
       this.onSettingsChanged?.(this.settings);
     });
 
+    this.container.querySelector('#set-bloom')!.addEventListener('click', () => {
+      this.settings.bloom = !this.settings.bloom;
+      this.syncSettingsUI();
+      this.onSettingsChanged?.(this.settings);
+    });
+
     this.container.querySelector('#set-mirror')!.addEventListener('click', () => {
       this.settings.rearViewMirror = !this.settings.rearViewMirror;
       this.syncSettingsUI();
       this.onSettingsChanged?.(this.settings);
+    });
+
+    this.container.querySelectorAll('#set-weather button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.settings.weather = (btn as HTMLElement).dataset.w as WeatherPreset;
+        this.syncSettingsUI();
+        this.onSettingsChanged?.(this.settings);
+      });
+    });
+
+    this.container.querySelectorAll('#set-trans button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.settings.transmission = (btn as HTMLElement).dataset.t as TransmissionMode;
+        this.syncSettingsUI();
+        this.onSettingsChanged?.(this.settings);
+      });
+    });
+
+    this.container.querySelectorAll('#set-assists button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = (btn as HTMLElement).dataset.a as keyof GameSettings['assists'];
+        this.settings.assists[key] = !this.settings.assists[key];
+        this.syncSettingsUI();
+        this.onSettingsChanged?.(this.settings);
+      });
     });
 
     // Pause
@@ -322,7 +429,18 @@ export class Menus {
     });
     this.container.querySelector('#set-mute')!.textContent = this.settings.muted ? 'MUTED' : 'UNMUTED';
     this.container.querySelector('#set-touch')!.textContent = this.settings.showTouchControls ? 'ON' : 'OFF';
+    this.container.querySelector('#set-bloom')!.textContent = this.settings.bloom ? 'ON' : 'OFF';
     this.container.querySelector('#set-mirror')!.textContent = this.settings.rearViewMirror ? 'ON' : 'OFF';
+    this.container.querySelectorAll('#set-weather button').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.w === this.settings.weather);
+    });
+    this.container.querySelectorAll('#set-trans button').forEach((b) => {
+      b.classList.toggle('active', (b as HTMLElement).dataset.t === this.settings.transmission);
+    });
+    this.container.querySelectorAll('#set-assists button').forEach((b) => {
+      const k = (b as HTMLElement).dataset.a as keyof GameSettings['assists'];
+      b.classList.toggle('active', this.settings.assists[k]);
+    });
     (this.container.querySelector('#set-vol') as HTMLInputElement).value = String(Math.round(this.settings.masterVolume * 100));
   }
 
@@ -333,6 +451,7 @@ export class Menus {
       main: '#scr-main',
       garage: '#scr-garage',
       modes: '#scr-modes',
+      multiplayer: '#scr-mp',
       settings: '#scr-settings',
       about: '#scr-about',
       pause: '#scr-pause'

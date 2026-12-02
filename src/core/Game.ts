@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { VEHICLE_SPECS } from '../config/vehicles';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { VehiclePhysics } from '../physics/VehiclePhysics';
@@ -32,6 +36,10 @@ export class Game {
   public currentMode: GameMode = 'free_drive';
   public settings: GameSettings = {
     graphics: this.isMobileDevice ? 'medium' : 'high',
+    weather: 'golden_hour',
+    transmission: 'auto',
+    assists: { abs: true, tc: true, esc: true, steeringAssist: true },
+    bloom: !this.isMobileDevice,
     muted: false,
     masterVolume: 0.7,
     showTouchControls: this.isMobileDevice,
@@ -39,6 +47,8 @@ export class Game {
   };
 
   private readonly mirrorCamera = new THREE.PerspectiveCamera(58, 180 / 56, 0.3, 600);
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
 
   public vehiclePhysics: VehiclePhysics | null = null;
   public vehicleVisual: BuiltVehicleVisual | null = null;
@@ -48,6 +58,8 @@ export class Game {
   private isPlaying = false;
   private isPaused = false;
   private lastTime = performance.now();
+  private physicsAccumulator = 0;
+  private readonly fixedPhysicsDt = 1 / 60;
   private rafId = 0;
   private menuOrbitAngle = 0;
 
@@ -79,8 +91,22 @@ export class Game {
 
     this.wireCallbacks();
     this.setupEnvironmentReflections();
+    this.setupPostProcessing();
     window.addEventListener('resize', this.handleResize);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+  }
+
+  private setupPostProcessing(): void {
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.18, // subtle bloom strength (keeps UI & road sharp)
+      0.35,
+      0.92
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
   }
 
   private setupEnvironmentReflections(): void {
@@ -146,6 +172,8 @@ export class Game {
       if (!this.isPlaying) return;
       this.togglePause();
     };
+    this.input.onShiftUp = () => this.vehiclePhysics?.shiftUp();
+    this.input.onShiftDown = () => this.vehiclePhysics?.shiftDown();
 
     // HUD buttons
     this.hud.onCameraClick = () => this.hud.setCameraMode(this.cameraController.cycleMode());
@@ -195,14 +223,20 @@ export class Game {
 
   private applySettings(): void {
     this.environment.setGraphicsQuality(this.settings.graphics, this.camera);
+    this.environment.setWeather(this.settings.weather);
     const maxPr = this.isMobileDevice ? 1.5 : 2;
     const pr = this.settings.graphics === 'low' ? 1 : Math.min(window.devicePixelRatio, maxPr);
     this.renderer.setPixelRatio(pr);
+    this.composer?.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = this.settings.graphics !== 'low';
     this.audio.setMuted(this.settings.muted);
     this.audio.setVolume(this.settings.masterVolume);
     this.hud.setMuted(this.settings.muted);
     this.hud.setTouchControlsVisible(this.settings.showTouchControls);
+    if (this.vehiclePhysics) {
+      this.vehiclePhysics.assists = { ...this.settings.assists };
+      this.vehiclePhysics.transmissionMode = this.settings.transmission;
+    }
   }
 
   public async init(): Promise<void> {
@@ -264,10 +298,13 @@ export class Game {
     const start = this.spline.getStartTransform();
     start.position.y = this.physicsWorld.getSurfaceHeightAt(start.position.x, start.position.z, start.position.y);
     this.vehiclePhysics = new VehiclePhysics(this.physicsWorld.world, spec, start.position, start.quaternion);
+    this.vehiclePhysics.assists = { ...this.settings.assists };
+    this.vehiclePhysics.transmissionMode = this.settings.transmission;
     this.vehicleVisual = VehicleFactory.createVehicleVisual(spec);
     this.scene.add(this.vehicleVisual.root);
 
     this.cameraController.snapTo(start.position, start.quaternion, spec);
+    this.physicsAccumulator = 0;
   }
 
   public resetVehicle(): void {
@@ -281,6 +318,7 @@ export class Game {
     const quat = new THREE.Quaternion().setFromRotationMatrix(mat);
     this.vehiclePhysics.reset(pos, quat);
     this.cameraController.snapTo(pos, quat, this.vehiclePhysics.spec);
+    this.physicsAccumulator = 0;
   }
 
   private updateLapTiming(pos: THREE.Vector3, dt: number): void {
@@ -330,6 +368,7 @@ export class Game {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.composer?.setSize(window.innerWidth, window.innerHeight);
   };
 
   private loop = (): void => {
@@ -340,15 +379,23 @@ export class Game {
 
     if (this.isPlaying && !this.isPaused && this.vehiclePhysics && this.vehicleVisual) {
       const inputState = this.input.getVehicleInput();
-      this.vehiclePhysics.update(dt, inputState);
-      this.physicsWorld.step(dt);
       const startFallback = this.spline.getStartTransform();
-      this.vehiclePhysics.enforceSafetyClamps(startFallback.position, startFallback.quaternion);
 
-      const t = this.vehiclePhysics.body.translation();
-      const r = this.vehiclePhysics.body.rotation();
-      const pos = new THREE.Vector3(t.x, t.y, t.z);
-      const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+      // Fixed-timestep physics accumulator (deterministic across 30/60/120Hz displays)
+      this.physicsAccumulator = Math.min(this.physicsAccumulator + dt, this.fixedPhysicsDt * 4);
+      while (this.physicsAccumulator >= this.fixedPhysicsDt) {
+        this.vehiclePhysics.capturePrevTransform();
+        this.vehiclePhysics.update(this.fixedPhysicsDt, inputState);
+        this.physicsWorld.step(this.fixedPhysicsDt);
+        this.vehiclePhysics.enforceSafetyClamps(startFallback.position, startFallback.quaternion);
+        this.vehiclePhysics.syncCurrentTransform();
+        this.physicsAccumulator -= this.fixedPhysicsDt;
+      }
+
+      const alpha = this.physicsAccumulator / this.fixedPhysicsDt;
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      this.vehiclePhysics.getInterpolatedTransform(alpha, pos, quat);
 
       this.vehicleVisual.root.position.copy(pos);
       this.vehicleVisual.root.quaternion.copy(quat);
@@ -392,7 +439,11 @@ export class Game {
 
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-    this.renderer.render(this.scene, this.camera);
+    if (this.settings.bloom && this.settings.graphics === 'high' && !this.isMobileDevice && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     // Optional low-res rear-view mirror pass (off by default on mobile/low-end)
     if (this.settings.rearViewMirror && this.isPlaying && !this.isPaused && this.vehicleVisual) {

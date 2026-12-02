@@ -61,8 +61,8 @@ export class PhysicsWorld {
     return fallbackY;
   }
 
-  public step(dt: number): void {
-    this.world.timestep = Math.min(Math.max(dt, 1 / 120), 1 / 30);
+  public step(fixedDt: number): void {
+    this.world.timestep = fixedDt;
     this.world.step();
   }
 }

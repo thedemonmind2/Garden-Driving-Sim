@@ -127,7 +127,24 @@ export function buildF1CarModel(): THREE.Group {
   rearWingMain.castShadow = true;
   root.add(rearWingMain);
 
-  const rearWingDRS = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.2), accentMat);
+  const wingCanvas = document.createElement('canvas');
+  wingCanvas.width = 256;
+  wingCanvas.height = 64;
+  const wctx = wingCanvas.getContext('2d')!;
+  wctx.fillStyle = '#11151c';
+  wctx.fillRect(0, 0, 256, 64);
+  wctx.fillStyle = '#bbe814';
+  wctx.font = 'bold 30px sans-serif';
+  wctx.textAlign = 'center';
+  wctx.textBaseline = 'middle';
+  wctx.fillText('GARDEN SIM', 128, 34);
+  const wingTex = new THREE.CanvasTexture(wingCanvas);
+  wingTex.colorSpace = THREE.SRGBColorSpace;
+
+  const rearWingDRS = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.04, 0.2),
+    new THREE.MeshStandardMaterial({ map: wingTex, roughness: 0.3, metalness: 0.4 })
+  );
   rearWingDRS.position.set(0, 1.09, 2.2);
   rearWingDRS.rotation.x = -0.35;
   root.add(rearWingDRS);

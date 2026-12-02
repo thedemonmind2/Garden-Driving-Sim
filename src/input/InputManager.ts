@@ -12,6 +12,8 @@ export class InputManager {
   public onCameraToggle?: () => void;
   public onResetVehicle?: () => void;
   public onPauseToggle?: () => void;
+  public onShiftUp?: () => void;
+  public onShiftDown?: () => void;
 
   constructor() {
     window.addEventListener('keydown', this.handleKeyDown);
@@ -29,6 +31,8 @@ export class InputManager {
       if (code === 'KeyC') this.onCameraToggle?.();
       if (code === 'KeyR') this.onResetVehicle?.();
       if (code === 'Escape') this.onPauseToggle?.();
+      if (code === 'KeyE' || code === 'ShiftRight') this.onShiftUp?.();
+      if (code === 'KeyQ' || code === 'ControlRight') this.onShiftDown?.();
     }
 
     this.keys.add(code);

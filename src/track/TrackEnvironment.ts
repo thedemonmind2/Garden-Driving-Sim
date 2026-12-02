@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TrackSpline } from './TrackSpline';
-import { GraphicsQuality } from '../types/game';
+import { GraphicsQuality, WeatherPreset } from '../types/game';
 
 export class TrackEnvironment {
   public readonly group = new THREE.Group();
@@ -10,6 +10,11 @@ export class TrackEnvironment {
 
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
+  private skyMat!: THREE.MeshBasicMaterial;
+  private sunDisc!: THREE.Mesh;
+  private cloudsMesh!: THREE.InstancedMesh;
+  private sunOffset = new THREE.Vector3(120, 180, 90);
+  private currentWeather: WeatherPreset = 'golden_hour';
   private treesInstanced: THREE.InstancedMesh[] = [];
   private lampsInstanced: THREE.InstancedMesh[] = [];
 
@@ -23,6 +28,7 @@ export class TrackEnvironment {
     this.buildGrandstandsAndBuildings();
     this.buildTreesAndVegetation();
     this.buildStreetlights();
+    this.buildBrakingMarkersAndTires();
     this.buildDistantMountains();
     this.scene.add(this.group);
   }
@@ -30,33 +36,61 @@ export class TrackEnvironment {
   private buildSkyAndLighting(): void {
     // Rich atmospheric sky gradient dome (deep zenith to warm golden horizon)
     const skyGeo = new THREE.SphereGeometry(1400, 32, 20);
-    const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 4;
-    skyCanvas.height = 256;
-    const ctx = skyCanvas.getContext('2d')!;
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#0c2d5e');
-    grad.addColorStop(0.32, '#2463a8');
-    grad.addColorStop(0.55, '#68a8dc');
-    grad.addColorStop(0.69, '#b8d7eb');
-    grad.addColorStop(0.76, '#f2dfc7');
-    grad.addColorStop(1.0, '#e8eef2');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 256);
+    const skyTex = this.createSkyTexture('#0c2d5e', '#2463a8', '#68a8dc', '#f2dfc7');
+    this.skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
+    this.group.add(new THREE.Mesh(skyGeo, this.skyMat));
 
-    const skyTex = new THREE.CanvasTexture(skyCanvas);
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false });
-    this.group.add(new THREE.Mesh(skyGeo, skyMat));
-
-    // Horizon Sun Disc + soft atmospheric glare
-    const sunDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(42, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfff6dc, fog: false })
+    // Horizon Sun Disc + soft atmospheric glare corona
+    this.sunDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(36, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfff8e6, fog: false })
     );
-    sunDisc.position.set(420, 145, -720);
-    sunDisc.lookAt(0, 0, 0);
-    this.group.add(sunDisc);
+    this.sunDisc.position.set(420, 145, -720);
+    this.sunDisc.lookAt(0, 0, 0);
+    this.group.add(this.sunDisc);
+
+    const glareCanvas = document.createElement('canvas');
+    glareCanvas.width = 128;
+    glareCanvas.height = 128;
+    const gctx = glareCanvas.getContext('2d')!;
+    const gGrad = gctx.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gGrad.addColorStop(0.0, 'rgba(255, 245, 214, 0.95)');
+    gGrad.addColorStop(0.25, 'rgba(255, 224, 166, 0.45)');
+    gGrad.addColorStop(0.65, 'rgba(255, 198, 130, 0.12)');
+    gGrad.addColorStop(1.0, 'rgba(255, 198, 130, 0.0)');
+    gctx.fillStyle = gGrad;
+    gctx.fillRect(0, 0, 128, 128);
+    const glareTex = new THREE.CanvasTexture(glareCanvas);
+    glareTex.colorSpace = THREE.SRGBColorSpace;
+    const sunGlare = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: glareTex, blending: THREE.AdditiveBlending, transparent: true, fog: false, depthWrite: false })
+    );
+    sunGlare.scale.set(280, 280, 1);
+    this.sunDisc.add(sunGlare);
+
+    // Procedural Instanced Clouds (1 draw call)
+    const cloudGeo = new THREE.SphereGeometry(18, 10, 8);
+    cloudGeo.scale(2.6, 0.45, 1.4);
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.95,
+      metalness: 0.0,
+      transparent: true,
+      opacity: 0.85
+    });
+    const cloudCount = 34;
+    this.cloudsMesh = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < cloudCount; i++) {
+      const ang = (i / cloudCount) * Math.PI * 2 + Math.random() * 0.3;
+      const dist = 320 + Math.random() * 520;
+      dummy.position.set(Math.cos(ang) * dist + 100, 125 + Math.random() * 65, Math.sin(ang) * dist - 40);
+      dummy.rotation.y = Math.random() * Math.PI;
+      dummy.scale.setScalar(0.8 + Math.random() * 1.4);
+      dummy.updateMatrix();
+      this.cloudsMesh.setMatrixAt(i, dummy.matrix);
+    }
+    this.group.add(this.cloudsMesh);
 
     this.scene.fog = new THREE.FogExp2(0xd8e2ea, 0.00078);
 
@@ -79,8 +113,85 @@ export class TrackEnvironment {
     this.group.add(this.sunLight.target);
   }
 
+  private createSkyTexture(c0: string, c1: string, c2: string, c3: string): THREE.CanvasTexture {
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 4;
+    skyCanvas.height = 256;
+    const ctx = skyCanvas.getContext('2d')!;
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0.0, c0);
+    grad.addColorStop(0.35, c1);
+    grad.addColorStop(0.62, c2);
+    grad.addColorStop(0.76, c3);
+    grad.addColorStop(1.0, '#e8eef2');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 256);
+    const tex = new THREE.CanvasTexture(skyCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  public setWeather(weather: WeatherPreset): void {
+    this.currentWeather = weather;
+    const cloudMat = this.cloudsMesh.material as THREE.MeshStandardMaterial;
+
+    if (weather === 'sunny') {
+      this.skyMat.map?.dispose();
+      this.skyMat.map = this.createSkyTexture('#0b3b75', '#2a75c7', '#7cc0f5', '#dff0fc');
+      this.sunLight.color.setHex(0xfffaf0);
+      this.sunLight.intensity = 2.55;
+      this.hemiLight.intensity = 0.85;
+      this.sunOffset.set(90, 290, 70);
+      this.sunDisc.position.set(280, 420, -480);
+      this.sunDisc.visible = true;
+      cloudMat.color.setHex(0xffffff);
+      cloudMat.opacity = 0.72;
+      this.scene.fog = new THREE.FogExp2(0xd6eaf8, 0.00055);
+    } else if (weather === 'golden_hour') {
+      this.skyMat.map?.dispose();
+      this.skyMat.map = this.createSkyTexture('#0c2d5e', '#2463a8', '#68a8dc', '#f2dfc7');
+      this.sunLight.color.setHex(0xffedd2);
+      this.sunLight.intensity = 2.35;
+      this.hemiLight.intensity = 0.78;
+      this.sunOffset.set(160, 115, -140);
+      this.sunDisc.position.set(420, 145, -720);
+      this.sunDisc.visible = true;
+      cloudMat.color.setHex(0xfff1de);
+      cloudMat.opacity = 0.85;
+      this.scene.fog = new THREE.FogExp2(0xd8e2ea, 0.00078);
+    } else if (weather === 'cloudy') {
+      this.skyMat.map?.dispose();
+      this.skyMat.map = this.createSkyTexture('#2b4568', '#4f7199', '#8aa3be', '#c7d2de');
+      this.sunLight.color.setHex(0xeef4fa);
+      this.sunLight.intensity = 1.55;
+      this.hemiLight.intensity = 0.92;
+      this.sunOffset.set(110, 210, 90);
+      this.sunDisc.visible = false;
+      cloudMat.color.setHex(0xdce4ee);
+      cloudMat.opacity = 0.92;
+      this.scene.fog = new THREE.FogExp2(0xc4d0dc, 0.00105);
+    } else {
+      // overcast
+      this.skyMat.map?.dispose();
+      this.skyMat.map = this.createSkyTexture('#475569', '#64748b', '#94a3b8', '#cbd5e1');
+      this.sunLight.color.setHex(0xdde6f0);
+      this.sunLight.intensity = 1.05;
+      this.hemiLight.intensity = 1.05;
+      this.sunOffset.set(80, 240, 60);
+      this.sunDisc.visible = false;
+      cloudMat.color.setHex(0xb8c4d0);
+      cloudMat.opacity = 0.96;
+      this.scene.fog = new THREE.FogExp2(0xb8c4d0, 0.00145);
+    }
+    this.skyMat.needsUpdate = true;
+  }
+
   public updateSunTarget(vehiclePos: THREE.Vector3): void {
-    this.sunLight.position.set(vehiclePos.x + 120, vehiclePos.y + 180, vehiclePos.z + 90);
+    this.sunLight.position.set(
+      vehiclePos.x + this.sunOffset.x,
+      vehiclePos.y + this.sunOffset.y,
+      vehiclePos.z + this.sunOffset.z
+    );
     this.sunLight.target.position.copy(vehiclePos);
     this.sunLight.target.updateMatrixWorld();
   }
@@ -285,10 +396,10 @@ export class TrackEnvironment {
     const trackMat = new THREE.MeshStandardMaterial({
       map: this.createAsphaltTexture(),
       bumpMap: asphaltBump,
-      bumpScale: 0.035,
+      bumpScale: 0.025,
       roughnessMap: asphaltBump,
-      roughness: 0.82,
-      metalness: 0.08
+      roughness: 0.58,
+      metalness: 0.14
     });
     const trackMesh = new THREE.Mesh(trackGeo, trackMat);
     trackMesh.receiveShadow = true;
@@ -573,10 +684,15 @@ export class TrackEnvironment {
   }
 
   private buildTreesAndVegetation(): void {
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 3.4, 7);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.95 });
-    const crownGeo = new THREE.ConeGeometry(2.6, 6.2, 8);
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0x2a5c28, roughness: 0.85 });
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.36, 3.6, 7);
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4e3524, roughness: 0.95 });
+    // Organic leafy canopy clusters (LibreCorsa-style broad trees instead of cones)
+    const crownGeo = new THREE.IcosahedronGeometry(2.7, 1);
+    crownGeo.scale(1.25, 0.78, 1.15);
+    const crownMat = new THREE.MeshStandardMaterial({ color: 0x355e28, roughness: 0.88, flatShading: true });
+    const shrubGeo = new THREE.IcosahedronGeometry(0.95, 1);
+    shrubGeo.scale(1.2, 0.7, 1.1);
+    const shrubMat = new THREE.MeshStandardMaterial({ color: 0x447232, roughness: 0.9, flatShading: true });
 
     const treePositions: { x: number; y: number; z: number; scale: number }[] = [];
     const samples = this.spline.samples;
@@ -596,30 +712,45 @@ export class TrackEnvironment {
         }
       }
       if (!tooClose) {
-        treePositions.push({ x: rx, y: -0.35, z: rz, scale: 0.75 + Math.random() * 0.85 });
+        treePositions.push({ x: rx, y: -0.35, z: rz, scale: 0.8 + Math.random() * 0.95 });
       }
     }
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treePositions.length);
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treePositions.length * 2);
+    const shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, Math.min(140, treePositions.length));
     trunks.castShadow = true;
     crowns.castShadow = true;
 
     const dummy = new THREE.Object3D();
     treePositions.forEach((tp, idx) => {
-      dummy.position.set(tp.x, tp.y + 1.7 * tp.scale, tp.z);
+      dummy.position.set(tp.x, tp.y + 1.8 * tp.scale, tp.z);
       dummy.scale.setScalar(tp.scale);
       dummy.rotation.y = Math.random() * Math.PI * 2;
       dummy.updateMatrix();
       trunks.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(tp.x, tp.y + 5.2 * tp.scale, tp.z);
+      // Primary & secondary organic canopy puffs
+      dummy.position.set(tp.x, tp.y + 4.2 * tp.scale, tp.z);
+      dummy.scale.setScalar(tp.scale);
       dummy.updateMatrix();
-      crowns.setMatrixAt(idx, dummy.matrix);
+      crowns.setMatrixAt(idx * 2, dummy.matrix);
+
+      dummy.position.set(tp.x + 1.1 * tp.scale, tp.y + 3.6 * tp.scale, tp.z - 0.8 * tp.scale);
+      dummy.scale.setScalar(tp.scale * 0.72);
+      dummy.updateMatrix();
+      crowns.setMatrixAt(idx * 2 + 1, dummy.matrix);
+
+      if (idx < shrubs.count) {
+        dummy.position.set(tp.x + (Math.random() - 0.5) * 8, tp.y + 0.35, tp.z + (Math.random() - 0.5) * 8);
+        dummy.scale.setScalar(0.7 + Math.random() * 0.7);
+        dummy.updateMatrix();
+        shrubs.setMatrixAt(idx, dummy.matrix);
+      }
     });
 
-    this.treesInstanced.push(trunks, crowns);
-    this.group.add(trunks, crowns);
+    this.treesInstanced.push(trunks, crowns, shrubs);
+    this.group.add(trunks, crowns, shrubs);
   }
 
   private buildStreetlights(): void {
@@ -662,6 +793,72 @@ export class TrackEnvironment {
 
     this.lampsInstanced.push(poles, bulbs);
     this.group.add(poles, bulbs);
+  }
+
+  private buildBrakingMarkersAndTires(): void {
+    // Braking distance boards (150m, 100m, 50m) before Turn 1 & Hairpin
+    const boardZones = [
+      { idx: 42, label: '150' },
+      { idx: 50, label: '100' },
+      { idx: 58, label: '50' },
+      { idx: 268, label: '150' },
+      { idx: 276, label: '100' },
+      { idx: 284, label: '50' }
+    ];
+    const samples = this.spline.samples;
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+
+    for (const bz of boardZones) {
+      const s = samples[bz.idx % samples.length];
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 128, 64);
+      ctx.strokeStyle = '#28D7FF';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 124, 60);
+      ctx.fillStyle = '#F4F7FB';
+      ctx.font = 'bold 38px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(bz.label, 64, 34);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(1.5, 0.8, 0.08),
+        new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 })
+      );
+      const pos = s.position.clone().addScaledVector(s.right, -(this.spline.barrierOffset - 1.5));
+      board.position.set(pos.x, pos.y + 1.25, pos.z);
+      board.rotation.y = Math.atan2(s.tangent.x, s.tangent.z);
+      this.group.add(board);
+
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.2, 6), postMat);
+      post.position.set(pos.x, pos.y + 0.6, pos.z);
+      this.group.add(post);
+    }
+
+    // Instanced tire barrier stacks at key corners (1 draw call)
+    const tireGeo = new THREE.TorusGeometry(0.36, 0.14, 6, 12);
+    tireGeo.rotateX(Math.PI / 2);
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.9 });
+    const cornerIndices = [70, 72, 74, 150, 152, 294, 296, 298, 390, 392];
+    const tires = new THREE.InstancedMesh(tireGeo, tireMat, cornerIndices.length * 3);
+    const dummy = new THREE.Object3D();
+    let tIdx = 0;
+    for (const cIdx of cornerIndices) {
+      const s = samples[cIdx % samples.length];
+      const base = s.position.clone().addScaledVector(s.right, this.spline.barrierOffset - 0.8);
+      for (let stack = 0; stack < 3; stack++) {
+        dummy.position.set(base.x, base.y + 0.2 + stack * 0.26, base.z);
+        dummy.updateMatrix();
+        tires.setMatrixAt(tIdx++, dummy.matrix);
+      }
+    }
+    this.group.add(tires);
   }
 
   private buildDistantMountains(): void {

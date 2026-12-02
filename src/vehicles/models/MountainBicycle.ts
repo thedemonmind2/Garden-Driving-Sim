@@ -51,11 +51,27 @@ export function buildMountainBicycleModel(): THREE.Group {
   saddle.position.set(0, 0.91, 0.23);
   root.add(saddle);
 
-  // Crankset
+  // Crankset + disc rotors + water bottle
   const crank = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 12), darkMat);
   crank.rotation.z = Math.PI / 2;
   crank.position.set(0, 0.35, 0.1);
   root.add(crank);
+
+  const rotorMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.9, roughness: 0.2 });
+  for (const zPos of [-0.58, 0.58]) {
+    const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.015, 14), rotorMat);
+    rotor.rotation.z = Math.PI / 2;
+    rotor.position.set(-0.045, 0.35, zPos);
+    root.add(rotor);
+  }
+
+  const bottle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.036, 0.036, 0.18, 10),
+    new THREE.MeshStandardMaterial({ color: 0x28d7ff, roughness: 0.35 })
+  );
+  bottle.position.set(0, 0.57, -0.08);
+  bottle.rotation.x = 0.55;
+  root.add(bottle);
 
   // Cyclist figure
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.44, 0.18), riderJersey);
