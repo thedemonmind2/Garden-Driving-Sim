@@ -115,6 +115,8 @@ export class VehiclePhysics {
 
   public reset(pos: THREE.Vector3, quat: THREE.Quaternion): void {
     const safeClearance = this.getSafeSpawnClearance();
+    this.body.resetForces(true);
+    this.body.resetTorques(true);
     this.body.setTranslation({ x: pos.x, y: pos.y + safeClearance, z: pos.z }, true);
     this.body.setRotation({ x: quat.x, y: quat.y, z: quat.z, w: quat.w }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
@@ -151,6 +153,10 @@ export class VehiclePhysics {
   public update(dt: number, rawInput: VehicleInputState): void {
     const safeDt = Math.min(Math.max(dt, 1 / 120), 0.05);
     if (safeDt <= 0) return;
+
+    // Rapier 0.14+ persists user forces/torques across steps until explicitly reset!
+    this.body.resetForces(true);
+    this.body.resetTorques(true);
 
     // During 0.5s spawn grace settle, ignore inputs so suspension settles without clipping/launch
     let input = rawInput;
@@ -288,8 +294,8 @@ export class VehiclePhysics {
         const wheelLoad = (this.spec.mass * 9.81) / this.spec.wheels.length;
         const stiffnessRatio = THREE.MathUtils.clamp(this.spec.suspensionStiffness / 40, 0.75, 1.65);
         const springForce = compression * 2.0 * wheelLoad * stiffnessRatio;
-        const damperForce = compVel * 0.22 * wheelLoad;
-        const maxSuspForce = wheelLoad * 2.35;
+        const damperForce = compVel * 0.45 * wheelLoad;
+        const maxSuspForce = wheelLoad * 2.2;
         const suspForceMag = THREE.MathUtils.clamp(springForce - damperForce, 0, maxSuspForce);
 
         const contactPt = this.tmpWheelWorld.clone().addScaledVector(this.tmpRayDir, hitDist);
