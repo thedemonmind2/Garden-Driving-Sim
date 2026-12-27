@@ -103,6 +103,10 @@ export class Menus {
             <button class="menu-btn small" id="btn-modes-back">BACK</button>
           </div>
           <div class="modes-grid">
+            <button class="mode-card" data-mode="race">
+              <h3>AI RACE (6 CARS)</h3>
+              <p>Staggered F1 grid start with countdown lights against 5 AI racers.</p>
+            </button>
             <button class="mode-card" data-mode="free_drive">
               <h3>FREE DRIVE</h3>
               <p>Explore the circuit at your own pace with no lap pressure or timer.</p>

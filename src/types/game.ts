@@ -1,6 +1,6 @@
 export type VehicleId = 'f1' | 'swift' | 'fortuner' | 'bullet' | 'bicycle' | 'tractor';
 
-export type GameMode = 'free_drive' | 'practice' | 'time_trial' | 'vehicle_testing';
+export type GameMode = 'free_drive' | 'practice' | 'time_trial' | 'vehicle_testing' | 'race';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 

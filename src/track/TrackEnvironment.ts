@@ -12,7 +12,7 @@ export class TrackEnvironment {
   private hemiLight!: THREE.HemisphereLight;
   private skyMat!: THREE.MeshBasicMaterial;
   private sunDisc!: THREE.Mesh;
-  private cloudsMesh!: THREE.InstancedMesh;
+  private cloudDomeMat!: THREE.ShaderMaterial;
   private sunOffset = new THREE.Vector3(120, 180, 90);
   private currentWeather: WeatherPreset = 'golden_hour';
   private treesInstanced: THREE.InstancedMesh[] = [];
@@ -74,29 +74,71 @@ export class TrackEnvironment {
     sunGlare.scale.set(280, 280, 1);
     this.sunDisc.add(sunGlare);
 
-    // Procedural Instanced Clouds (1 draw call)
-    const cloudGeo = new THREE.SphereGeometry(18, 10, 8);
-    cloudGeo.scale(2.6, 0.45, 1.4);
-    const cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.95,
-      metalness: 0.0,
+    // Volumetric-Style Layered Drifting FBM Cloud Dome (1 draw call)
+    const cloudGeo = new THREE.SphereGeometry(1250, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.48);
+    this.cloudDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
       transparent: true,
-      opacity: 0.85
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uCloudColor: { value: new THREE.Color(0xfff1de) },
+        uSunColor: { value: new THREE.Color(0xffd7a3) },
+        uOpacity: { value: 0.72 }
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uCloudColor;
+        uniform vec3 uSunColor;
+        uniform float uOpacity;
+        varying vec3 vWorldPos;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p *= 2.03;
+            a *= 0.5;
+          }
+          return v;
+        }
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          if (dir.y < 0.04) discard;
+          vec2 uv = dir.xz / (dir.y + 0.18) * 1.45;
+          float n1 = fbm(uv + vec2(uTime * 0.014, uTime * 0.008));
+          float n2 = fbm(uv * 1.8 - vec2(uTime * 0.02, -uTime * 0.006));
+          float density = smoothstep(0.46, 0.82, n1 * 0.65 + n2 * 0.35);
+          float horizonFade = smoothstep(0.04, 0.25, dir.y);
+          vec3 col = mix(uCloudColor, uSunColor, smoothstep(0.4, 0.85, n2) * 0.35);
+          gl_FragColor = vec4(col, density * horizonFade * uOpacity);
+        }
+      `
     });
-    const cloudCount = 34;
-    this.cloudsMesh = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < cloudCount; i++) {
-      const ang = (i / cloudCount) * Math.PI * 2 + Math.random() * 0.3;
-      const dist = 320 + Math.random() * 520;
-      dummy.position.set(Math.cos(ang) * dist + 100, 125 + Math.random() * 65, Math.sin(ang) * dist - 40);
-      dummy.rotation.y = Math.random() * Math.PI;
-      dummy.scale.setScalar(0.8 + Math.random() * 1.4);
-      dummy.updateMatrix();
-      this.cloudsMesh.setMatrixAt(i, dummy.matrix);
-    }
-    this.group.add(this.cloudsMesh);
+    this.group.add(new THREE.Mesh(cloudGeo, this.cloudDomeMat));
 
     this.scene.fog = new THREE.FogExp2(0xd8e2ea, 0.00078);
 
@@ -139,7 +181,6 @@ export class TrackEnvironment {
 
   public setWeather(weather: WeatherPreset): void {
     this.currentWeather = weather;
-    const cloudMat = this.cloudsMesh.material as THREE.MeshStandardMaterial;
 
     if (weather === 'sunny') {
       this.skyMat.map?.dispose();
@@ -150,8 +191,9 @@ export class TrackEnvironment {
       this.sunOffset.set(90, 290, 70);
       this.sunDisc.position.set(280, 420, -480);
       this.sunDisc.visible = true;
-      cloudMat.color.setHex(0xffffff);
-      cloudMat.opacity = 0.72;
+      this.cloudDomeMat.uniforms.uCloudColor.value.setHex(0xffffff);
+      this.cloudDomeMat.uniforms.uSunColor.value.setHex(0xfff6e5);
+      this.cloudDomeMat.uniforms.uOpacity.value = 0.55;
       this.scene.fog = new THREE.FogExp2(0xd6eaf8, 0.00055);
     } else if (weather === 'golden_hour') {
       this.skyMat.map?.dispose();
@@ -162,8 +204,9 @@ export class TrackEnvironment {
       this.sunOffset.set(160, 115, -140);
       this.sunDisc.position.set(420, 145, -720);
       this.sunDisc.visible = true;
-      cloudMat.color.setHex(0xfff1de);
-      cloudMat.opacity = 0.85;
+      this.cloudDomeMat.uniforms.uCloudColor.value.setHex(0xf8ede0);
+      this.cloudDomeMat.uniforms.uSunColor.value.setHex(0xffc98b);
+      this.cloudDomeMat.uniforms.uOpacity.value = 0.72;
       this.scene.fog = new THREE.FogExp2(0xd8e2ea, 0.00078);
     } else if (weather === 'cloudy') {
       this.skyMat.map?.dispose();
@@ -173,8 +216,9 @@ export class TrackEnvironment {
       this.hemiLight.intensity = 0.92;
       this.sunOffset.set(110, 210, 90);
       this.sunDisc.visible = false;
-      cloudMat.color.setHex(0xdce4ee);
-      cloudMat.opacity = 0.92;
+      this.cloudDomeMat.uniforms.uCloudColor.value.setHex(0xd0dae5);
+      this.cloudDomeMat.uniforms.uSunColor.value.setHex(0xe2e8f0);
+      this.cloudDomeMat.uniforms.uOpacity.value = 0.88;
       this.scene.fog = new THREE.FogExp2(0xc4d0dc, 0.00105);
     } else if (weather === 'overcast') {
       this.skyMat.map?.dispose();
@@ -184,8 +228,9 @@ export class TrackEnvironment {
       this.hemiLight.intensity = 1.05;
       this.sunOffset.set(80, 240, 60);
       this.sunDisc.visible = false;
-      cloudMat.color.setHex(0xb8c4d0);
-      cloudMat.opacity = 0.96;
+      this.cloudDomeMat.uniforms.uCloudColor.value.setHex(0x94a3b8);
+      this.cloudDomeMat.uniforms.uSunColor.value.setHex(0xcbd5e1);
+      this.cloudDomeMat.uniforms.uOpacity.value = 0.95;
       this.scene.fog = new THREE.FogExp2(0xb8c4d0, 0.00145);
     } else {
       // night stadium floodlit mode
@@ -196,8 +241,9 @@ export class TrackEnvironment {
       this.hemiLight.intensity = 0.55;
       this.sunOffset.set(100, 220, -80);
       this.sunDisc.visible = false;
-      cloudMat.color.setHex(0x1e293b);
-      cloudMat.opacity = 0.65;
+      this.cloudDomeMat.uniforms.uCloudColor.value.setHex(0x162238);
+      this.cloudDomeMat.uniforms.uSunColor.value.setHex(0x233657);
+      this.cloudDomeMat.uniforms.uOpacity.value = 0.55;
       this.scene.fog = new THREE.FogExp2(0x0b1322, 0.0011);
     }
     this.skyMat.needsUpdate = true;
@@ -416,10 +462,11 @@ export class TrackEnvironment {
     trackGeo.computeVertexNormals();
 
     const asphaltBump = this.createAsphaltBumpTexture();
+    const asphaltNormal = this.createAsphaltNormalMap();
     const trackMat = new THREE.MeshStandardMaterial({
       map: this.createAsphaltTexture(),
-      bumpMap: asphaltBump,
-      bumpScale: 0.025,
+      normalMap: asphaltNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: asphaltBump,
       roughness: 0.58,
       metalness: 0.14
@@ -926,7 +973,29 @@ export class TrackEnvironment {
     this.group.add(postsMesh, this.flagsMesh);
   }
 
+  private createAsphaltNormalMap(): THREE.DataTexture {
+    const size = 256;
+    const data = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      const nx = 128 + (Math.random() - 0.5) * 42;
+      const ny = 128 + (Math.random() - 0.5) * 42;
+      data[i * 4] = nx;
+      data[i * 4 + 1] = ny;
+      data[i * 4 + 2] = 248;
+      data[i * 4 + 3] = 255;
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 48);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   public updateAnimations(timeSec: number): void {
+    if (this.cloudDomeMat) {
+      this.cloudDomeMat.uniforms.uTime.value = timeSec;
+    }
     // Animate waving marshal flags
     if (this.flagsMesh) {
       for (let i = 0; i < this.flagBases.length; i++) {
@@ -1143,6 +1212,22 @@ export class TrackEnvironment {
       }
     }
     this.group.add(tires);
+
+    // Instanced orange traffic cones at pit entry/exit & chicane edges (1 draw call)
+    const coneGeo = new THREE.ConeGeometry(0.22, 0.65, 8);
+    const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6b1a, roughness: 0.45 });
+    const coneSpots = [12, 16, 146, 154, 466, 470];
+    const cones = new THREE.InstancedMesh(coneGeo, coneMat, coneSpots.length);
+    coneSpots.forEach((sIdx, i) => {
+      const s = samples[sIdx % samples.length];
+      const p = s.position.clone().addScaledVector(s.right, this.spline.trackWidth * 0.5 + 0.6);
+      dummy.position.set(p.x, p.y + 0.32, p.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      cones.setMatrixAt(i, dummy.matrix);
+    });
+    this.group.add(cones);
   }
 
   private buildDistantMountains(): void {

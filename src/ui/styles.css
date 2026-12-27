@@ -906,6 +906,59 @@ kbd {
   box-shadow: 0 0 18px rgba(255, 42, 75, 0.35);
 }
 
+.lc-pos {
+  background: var(--cyan);
+  color: #08101c;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: 'Orbitron', sans-serif;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.lc-countdown {
+  margin-top: 28px;
+  background: rgba(10, 15, 25, 0.92);
+  border: 1.5px solid var(--border-cyan);
+  border-radius: 14px;
+  padding: 14px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+
+.cd-lights {
+  display: flex;
+  gap: 10px;
+}
+
+.cd-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #1e293b;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.cd-dot.lit {
+  background: var(--red);
+  box-shadow: 0 0 14px var(--red);
+}
+
+.cd-text {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 2.4rem;
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: 0.1em;
+}
+
+.cd-text.go {
+  color: var(--green);
+}
+
 .ot-tag {
   background: var(--red);
   color: #fff;

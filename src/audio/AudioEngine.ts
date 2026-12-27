@@ -205,6 +205,21 @@ export class AudioEngine {
     this.windGain?.gain.setTargetAtTime(windLevel, now, 0.08);
   }
 
+  public playCountdownBeep(isGo: boolean): void {
+    if (this.muted || !this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.35 : 0.14));
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + (isGo ? 0.36 : 0.15));
+  }
+
   private playGearShift(): void {
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;

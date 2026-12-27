@@ -1,8 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { VEHICLE_SPECS } from '../config/vehicles';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { VehiclePhysics } from '../physics/VehiclePhysics';
@@ -12,9 +8,12 @@ import { VehicleFactory, BuiltVehicleVisual } from '../vehicles/VehicleFactory';
 import { InputManager } from '../input/InputManager';
 import { CameraController } from '../camera/CameraController';
 import { AudioEngine } from '../audio/AudioEngine';
+import { ParticleSystem } from '../effects/ParticleSystem';
+import { PostProcessingPipeline } from '../effects/PostProcessing';
+import { AIRacerManager } from '../race/AIRacerManager';
 import { HUD } from '../ui/HUD';
 import { Menus } from '../ui/Menus';
-import { GameMode, GameSettings, LapState, VehicleId } from '../types/game';
+import { GameMode, GameSettings, GraphicsQuality, LapState, VehicleId } from '../types/game';
 
 export class Game {
   public readonly renderer: THREE.WebGLRenderer;
@@ -26,6 +25,8 @@ export class Game {
   public readonly input: InputManager;
   public readonly cameraController: CameraController;
   public readonly audio: AudioEngine;
+  public readonly particles: ParticleSystem;
+  public readonly aiRacers: AIRacerManager;
   public readonly hud: HUD;
   public readonly menus: Menus;
 
@@ -47,8 +48,9 @@ export class Game {
   };
 
   private readonly mirrorCamera = new THREE.PerspectiveCamera(58, 180 / 56, 0.3, 600);
-  private composer: EffectComposer | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
+  private postProcessing: PostProcessingPipeline | null = null;
+  private raceCountdownTimer = 0;
+  private lastCountdownStep = 4;
 
   public vehiclePhysics: VehiclePhysics | null = null;
   public vehicleVisual: BuiltVehicleVisual | null = null;
@@ -85,6 +87,8 @@ export class Game {
     this.input = new InputManager();
     this.cameraController = new CameraController();
     this.audio = new AudioEngine();
+    this.particles = new ParticleSystem(this.scene);
+    this.aiRacers = new AIRacerManager(this.spline, this.scene);
 
     this.lapState = this.createInitialLapState();
 
@@ -101,16 +105,7 @@ export class Game {
   }
 
   private setupPostProcessing(): void {
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.18, // subtle bloom strength (keeps UI & road sharp)
-      0.35,
-      0.92
-    );
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
+    this.postProcessing = new PostProcessingPipeline(this.renderer, this.scene, this.camera);
   }
 
   private setupEnvironmentReflections(): void {
@@ -201,6 +196,13 @@ export class Game {
         this.input.touchState[field] = Number(val);
       }
     };
+    this.hud.onGfxCycleClick = () => {
+      const order: GraphicsQuality[] = ['low', 'medium', 'high'];
+      const next = order[(order.indexOf(this.settings.graphics) + 1) % order.length];
+      this.settings.graphics = next;
+      this.menus.syncSettingsUI();
+      this.applySettings();
+    };
 
     // Menus
     this.menus.onPlay = (vehicleId, mode) => {
@@ -231,11 +233,12 @@ export class Game {
     const maxPr = this.isMobileDevice ? 1.15 : 2;
     const pr = this.settings.graphics === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, maxPr);
     this.renderer.setPixelRatio(pr);
-    this.composer?.setPixelRatio(pr);
+    this.postProcessing?.setSize(window.innerWidth, window.innerHeight, pr);
     this.renderer.shadowMap.enabled = this.settings.graphics !== 'low';
     this.audio.setMuted(this.settings.muted);
     this.audio.setVolume(this.settings.masterVolume);
     this.hud.setMuted(this.settings.muted);
+    this.hud.setGraphicsLabel(this.settings.graphics);
     this.hud.setTouchControlsVisible(this.settings.showTouchControls);
     if (this.vehiclePhysics) {
       this.vehiclePhysics.assists = { ...this.settings.assists };
@@ -268,9 +271,21 @@ export class Game {
     this.lastSampleIndex = 0;
 
     this.spawnVehicle(vehicleId);
+    this.aiRacers.dispose();
+    if (mode === 'race') {
+      this.aiRacers.spawnGrid();
+      this.raceCountdownTimer = 3.6;
+      this.lastCountdownStep = 4;
+      this.hud.setCountdown('3', 2);
+    } else {
+      this.raceCountdownTimer = 0;
+      this.hud.setCountdown(null);
+    }
+
     this.menus.showScreen('none');
     this.hud.setVisible(true);
     this.hud.setMode(mode);
+    this.hud.setGraphicsLabel(this.settings.graphics);
     this.hud.setCameraMode(this.cameraController.mode);
     this.hud.setTouchControlsVisible(this.settings.showTouchControls);
   }
@@ -306,6 +321,8 @@ export class Game {
     this.vehiclePhysics.transmissionMode = this.settings.transmission;
     this.vehicleVisual = VehicleFactory.createVehicleVisual(spec);
     this.scene.add(this.vehicleVisual.root);
+    // Non-blocking optional Blender .glb override (/public/models/<id>.glb)
+    VehicleFactory.tryLoadBlenderModel(spec, this.vehicleVisual.bodyGroup).catch(() => {});
 
     this.cameraController.snapTo(start.position, start.quaternion, spec);
     this.physicsAccumulator = 0;
@@ -372,7 +389,9 @@ export class Game {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.composer?.setSize(window.innerWidth, window.innerHeight);
+    const maxPr = this.isMobileDevice ? 1.15 : 2;
+    const pr = this.settings.graphics === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, maxPr);
+    this.postProcessing?.setSize(window.innerWidth, window.innerHeight, pr);
   };
 
   private loop = (): void => {
@@ -382,7 +401,31 @@ export class Game {
     this.lastTime = now;
 
     if (this.isPlaying && !this.isPaused && this.vehiclePhysics && this.vehicleVisual) {
-      const inputState = this.input.getVehicleInput();
+      let inputState = this.input.getVehicleInput();
+
+      // F1 Start Countdown lock in AI Race mode
+      if (this.currentMode === 'race' && this.raceCountdownTimer > 0) {
+        this.raceCountdownTimer -= dt;
+        if (this.raceCountdownTimer > 0.6) {
+          inputState = { throttle: 0, brake: 1, steer: 0, handbrake: false };
+          const step = Math.ceil(this.raceCountdownTimer - 0.6); // 3, 2, 1
+          if (step !== this.lastCountdownStep && step >= 1 && step <= 3) {
+            this.lastCountdownStep = step;
+            this.hud.setCountdown(String(step), 6 - step * 2 + 1);
+            this.audio.playCountdownBeep(false);
+          }
+        } else {
+          if (this.lastCountdownStep !== 0) {
+            this.lastCountdownStep = 0;
+            this.hud.setCountdown('GO!', 0);
+            this.audio.playCountdownBeep(true);
+          }
+        }
+        if (this.raceCountdownTimer <= 0) {
+          this.hud.setCountdown(null);
+        }
+      }
+
       const startFallback = this.spline.getStartTransform();
 
       // Fixed-timestep physics accumulator (deterministic across 30/60/120Hz displays)
@@ -415,6 +458,27 @@ export class Game {
       }
 
       this.updateLapTiming(pos, dt);
+
+      // Pooled Particles (tire smoke/dust on skid or off-track)
+      if (!this.isMobileDevice || this.settings.graphics !== 'low') {
+        const isOff = !this.lapState.lapValid;
+        for (const ws of this.vehiclePhysics.wheelStates) {
+          if (ws.grounded && (ws.skidIntensity > 0.28 || (isOff && this.vehiclePhysics.telemetry.speedKmh > 18))) {
+            if (Math.random() < 0.45) {
+              this.particles.emitTireSmoke(ws.contactPoint, isOff);
+            }
+          }
+        }
+        this.particles.update(dt);
+      }
+
+      // Multi-Car AI Race update & live position
+      if (this.currentMode === 'race') {
+        const playerProgress = (this.lapState.lapNumber - 1) * this.spline.samples.length + this.lastSampleIndex;
+        this.aiRacers.update(dt, this.raceCountdownTimer <= 0.6, pos, playerProgress);
+        const { rank, total } = this.aiRacers.getPlayerRank(playerProgress);
+        this.hud.setRacePosition(rank, total);
+      }
       const lv = this.vehiclePhysics.body.linvel();
       this.cameraController.update(
         this.camera,
@@ -448,8 +512,11 @@ export class Game {
 
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
-    if (this.settings.bloom && this.settings.graphics === 'high' && !this.isMobileDevice && this.composer) {
-      this.composer.render();
+    if (!this.isMobileDevice && this.settings.graphics !== 'low' && this.postProcessing) {
+      const speedKmh = this.isPlaying && this.vehiclePhysics ? this.vehiclePhysics.telemetry.speedKmh : 0;
+      const bloomOn = this.settings.bloom && this.settings.graphics === 'high';
+      this.postProcessing.setSpeed(speedKmh, bloomOn);
+      this.postProcessing.render();
     } else {
       this.renderer.render(this.scene, this.camera);
     }

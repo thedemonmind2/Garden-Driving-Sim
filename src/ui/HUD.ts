@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TrackSpline } from '../track/TrackSpline';
-import { CameraMode, GameMode, LapState, VehicleId, VehicleSpec, VehicleTelemetry } from '../types/game';
+import { CameraMode, GameMode, GraphicsQuality, LapState, VehicleId, VehicleSpec, VehicleTelemetry } from '../types/game';
 import { VEHICLE_LIST } from '../config/vehicles';
 
 export class HUD {
@@ -36,6 +36,10 @@ export class HUD {
   private minimapBounds = { minX: 0, maxX: 1, minZ: 0, maxZ: 1 };
   private touchControlsEl!: HTMLElement;
   private testingSwitcherEl!: HTMLElement;
+  private gfxBtnEl!: HTMLElement;
+  private racePosEl!: HTMLElement;
+  private countdownEl!: HTMLElement;
+  private countdownTextEl!: HTMLElement;
 
   // Rolling telemetry trace buffers
   private readonly traceLen = 80;
@@ -47,6 +51,7 @@ export class HUD {
   public onMuteClick?: () => void;
   public onPauseClick?: () => void;
   public onResetClick?: () => void;
+  public onGfxCycleClick?: () => void;
   public onQuickVehicleSelect?: (id: VehicleId) => void;
   public onTouchInput?: (field: 'throttle' | 'brake' | 'steer' | 'handbrake', val: number | boolean) => void;
 
@@ -78,6 +83,7 @@ export class HUD {
             <div class="lc-session-top">
               <span class="lc-mode" id="hud-mode-badge">FREE DRIVE</span>
               <span class="lc-lap">LAP <strong id="hud-lap-num">1</strong></span>
+              <span class="lc-pos hidden" id="hud-race-pos">POS 6/6</span>
               <span class="lap-validity valid" id="hud-validity">VALID</span>
             </div>
             <div class="lc-session-sub">DRY &nbsp; AIR 27° &nbsp; TRACK 41°</div>
@@ -91,9 +97,16 @@ export class HUD {
         <div class="hud-center-cluster">
           <div class="hud-quick-actions">
             <button class="hud-btn" id="hud-cam-btn" title="Change Camera (C)">CAM: <span id="hud-cam-mode">CHASE</span></button>
+            <button class="hud-btn" id="hud-gfx-btn" title="Cycle Graphics Quality">GFX: LOW</button>
             <button class="hud-btn" id="hud-reset-btn" title="Reset Vehicle (R)">RESET</button>
             <button class="hud-btn" id="hud-mute-btn" title="Mute / Unmute">AUDIO</button>
             <button class="hud-btn danger" id="hud-pause-btn" title="Pause (ESC)">PAUSE</button>
+          </div>
+          <div class="lc-countdown hidden" id="hud-countdown">
+            <div class="cd-lights" id="hud-cd-lights">
+              <span class="cd-dot"></span><span class="cd-dot"></span><span class="cd-dot"></span><span class="cd-dot"></span><span class="cd-dot"></span>
+            </div>
+            <div class="cd-text" id="hud-cd-text">3</div>
           </div>
           <div class="lc-offtrack-banner hidden" id="hud-offtrack-banner">
             <span class="ot-tag">TRACK LIMITS</span>
@@ -225,11 +238,16 @@ export class HUD {
     this.transBadgeEl = this.container.querySelector('#hud-trans-mode')!;
     this.touchControlsEl = this.container.querySelector('#touch-controls')!;
     this.testingSwitcherEl = this.container.querySelector('#hud-testing-switcher')!;
+    this.gfxBtnEl = this.container.querySelector('#hud-gfx-btn')!;
+    this.racePosEl = this.container.querySelector('#hud-race-pos')!;
+    this.countdownEl = this.container.querySelector('#hud-countdown')!;
+    this.countdownTextEl = this.container.querySelector('#hud-cd-text')!;
 
     this.minimapCtx = (this.container.querySelector('#hud-minimap') as HTMLCanvasElement).getContext('2d')!;
     this.traceCtx = (this.container.querySelector('#hud-trace') as HTMLCanvasElement).getContext('2d')!;
 
     this.container.querySelector('#hud-cam-btn')!.addEventListener('click', () => this.onCameraClick?.());
+    this.gfxBtnEl.addEventListener('click', () => this.onGfxCycleClick?.());
     this.container.querySelector('#hud-mute-btn')!.addEventListener('click', () => this.onMuteClick?.());
     this.container.querySelector('#hud-pause-btn')!.addEventListener('click', () => this.onPauseClick?.());
     this.container.querySelector('#hud-reset-btn')!.addEventListener('click', () => this.onResetClick?.());
@@ -282,10 +300,32 @@ export class HUD {
       free_drive: 'FREE DRIVE',
       practice: 'PRACTICE',
       time_trial: 'TIME TRIAL',
-      vehicle_testing: 'VEHICLE TESTING'
+      vehicle_testing: 'VEHICLE TESTING',
+      race: 'AI RACE'
     };
     this.modeBadgeEl.textContent = labels[mode];
     this.testingSwitcherEl.classList.toggle('hidden', mode !== 'vehicle_testing');
+    this.racePosEl.classList.toggle('hidden', mode !== 'race');
+  }
+
+  public setGraphicsLabel(q: GraphicsQuality): void {
+    this.gfxBtnEl.textContent = `GFX: ${q === 'medium' ? 'MED' : q.toUpperCase()}`;
+  }
+
+  public setRacePosition(rank: number, total: number): void {
+    this.racePosEl.textContent = `POS ${rank}/${total}`;
+  }
+
+  public setCountdown(text: string | null, litCount = 0): void {
+    if (!text) {
+      this.countdownEl.classList.add('hidden');
+      return;
+    }
+    this.countdownEl.classList.remove('hidden');
+    this.countdownTextEl.textContent = text;
+    this.countdownTextEl.classList.toggle('go', text === 'GO!');
+    const dots = this.container.querySelectorAll('#hud-cd-lights .cd-dot');
+    dots.forEach((d, idx) => d.classList.toggle('lit', idx < litCount));
   }
 
   public setCameraMode(mode: CameraMode): void {
